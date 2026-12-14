@@ -553,7 +553,7 @@ export function getCatalogRustSummary(): Promise<CatalogRustSummary> {
 }
 
 // ---------------------------------------------------------------------------
-// Reperage (/detect/*): observability-tool detection
+// Repérage (/detect/*): observability-tool detection
 // ---------------------------------------------------------------------------
 
 /**

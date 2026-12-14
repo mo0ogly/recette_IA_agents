@@ -31,6 +31,8 @@
   cursor: pointer;
   padding: 0.1rem 0.5rem;
 }
+/* The modal's tab bar is the shared TabBar, padded to the modal's gutters.
+   Legacy .tm-tabs / .tm-tab kept only until no modal styles reference them. */
 .tm-tabs {
   display: flex;
   gap: 0.25rem;
@@ -38,22 +40,34 @@
   border-bottom: 1px solid var(--color-border);
   flex-wrap: wrap;
 }
-.tm-tab {
-  background: transparent;
+/* Shared-TabBar variant inside the modal: keep the modal's gutter padding and
+   the boxed look the explain modals had (rounded top, bordered active tab). */
+.tm-modal .tabbar {
+  padding: 0.5rem 1.1rem 0;
+  border-bottom: 1px solid var(--color-border);
+  flex-wrap: wrap;
+  margin-bottom: 0;
+}
+
+.tm-modal .tabbar-tab {
   border: 1px solid transparent;
   border-bottom: none;
   border-radius: 6px 6px 0 0;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  font: inherit;
+  font-weight: inherit;
   padding: 0.4rem 0.8rem;
 }
-.tm-tab-active {
+
+.tm-modal .tabbar-tab:hover {
+  color: var(--color-text);
+}
+
+.tm-modal .tabbar-tab-active {
   color: var(--color-text);
   border-color: var(--color-border);
   background: var(--color-bg);
-  font-weight: 600;
+  border-bottom-color: var(--color-bg);
 }
+
 .tm-panel {
   padding: 1rem 1.1rem;
   overflow: auto;

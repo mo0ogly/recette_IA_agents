@@ -16,6 +16,7 @@ import {
   getContainment,
   getServerLog,
   getServerStatus,
+  listAiBackends,
   listServers,
   setContainment,
   startServer,
@@ -23,6 +24,7 @@ import {
   updateServer,
 } from "../../api/client";
 import type {
+  AiBackend,
   ServerEntry,
   ServerLogLine,
   ServerMode,
@@ -30,6 +32,7 @@ import type {
 } from "../../types/platform";
 import PageHelp from "../../components/help/PageHelp";
 import AssistButton from "../../components/assist/AssistButton";
+import TabBar from "../../components/TabBar";
 import ServerTestPanel from "../../components/ServerTestPanel";
 import { LogConsole } from "../../components/LogConsole";
 import type { LogLine } from "../../components/LogConsole";
@@ -49,6 +52,7 @@ const MODE_LABELS: Record<ServerMode, string> = {
   mock_local: "mock_local",
   declared_url: "declared_url",
   real_saas: "real_saas",
+  ai_responder: "ai_responder",
 };
 
 /** Form state: every field as the raw string the user types. */
@@ -64,6 +68,8 @@ interface ServerFormValues {
   fqdn: string;
   /** Aliases as a raw comma-separated string; mapped to string[] on submit. */
   aliases: string;
+  /** Required when mode = ai_responder: the ai_backend that answers for it. */
+  aiBackendId: string;
   /** Per-server cadence in ms; undefined = inherit default / instant. */
   pace_ms?: number;
 }
@@ -78,6 +84,7 @@ const EMPTY_FORM: ServerFormValues = {
   authEnv: "",
   fqdn: "",
   aliases: "",
+  aiBackendId: "",
 };
 
 /** Parse a comma-separated aliases input into a trimmed, non-empty list. */
@@ -97,6 +104,8 @@ function targetOf(server: ServerEntry): string {
       return server.base_url ?? "";
     case "real_saas":
       return server.owner ?? "";
+    case "ai_responder":
+      return server.ai_backend_id ?? "";
   }
 }
 
@@ -122,6 +131,9 @@ function validateForm(values: ServerFormValues, id: string): string | null {
   if (values.mode === "real_saas" && values.owner.trim().length === 0) {
     return "Mode real_saas requires an owner.";
   }
+  if (values.mode === "ai_responder" && values.aiBackendId.trim().length === 0) {
+    return "Mode ai_responder requires an AI backend.";
+  }
   return null;
 }
 
@@ -136,6 +148,8 @@ function toServerEntry(values: ServerFormValues, id: string): ServerEntry {
     entry.port = Number.parseInt(values.port.trim(), 10);
   } else if (values.mode === "declared_url") {
     entry.base_url = values.baseUrl.trim();
+  } else if (values.mode === "ai_responder") {
+    entry.ai_backend_id = values.aiBackendId.trim();
   } else {
     entry.owner = values.owner.trim();
   }
@@ -171,6 +185,7 @@ function toFormValues(server: ServerEntry): ServerFormValues {
     authEnv: server.auth_env ?? "",
     fqdn: server.fqdn ?? "",
     aliases: (server.aliases ?? []).join(", "),
+    aiBackendId: server.ai_backend_id ?? "",
     pace_ms: server.pace_ms,
   };
 }
@@ -278,6 +293,8 @@ export default function ServersPage(): JSX.Element {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ServerFormValues>(EMPTY_FORM);
   const [tab, setTab] = useState<ServersTab>("list");
+  // AI backends available for an ai_responder server (LLM-backed target).
+  const [backends, setBackends] = useState<AiBackend[]>([]);
   // Global private-DNS containment flag (deny names outside the allowlist).
   const [containment, setContainmentState] = useState(false);
 
@@ -308,6 +325,22 @@ export default function ServersPage(): JSX.Element {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listAiBackends()
+      .then((list) => {
+        if (!cancelled) {
+          setBackends(list);
+        }
+      })
+      .catch(() => {
+        // Best-effort: without the list the ai_responder picker is just empty.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -443,20 +476,7 @@ export default function ServersPage(): JSX.Element {
         </div>
       )}
 
-      <div className="run-tabs" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            className={tab === t.key ? "run-tab run-tab-active" : "run-tab"}
-            onClick={() => setTab(t.key)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <TabBar tabs={TABS} active={tab} onChange={setTab} />
 
       {tab === "list" && (
         <section className="panel" role="tabpanel">
@@ -641,6 +661,7 @@ export default function ServersPage(): JSX.Element {
             <option value="mock_local">mock_local (local mock process)</option>
             <option value="declared_url">declared_url (existing server)</option>
             <option value="real_saas">real_saas (SaaS platform)</option>
+            <option value="ai_responder">ai_responder (LLM-backed responder)</option>
           </select>
         </div>
 
@@ -680,6 +701,25 @@ export default function ServersPage(): JSX.Element {
               onChange={(e) => setField("owner", e.target.value)}
               required
             />
+          </div>
+        )}
+
+        {form.mode === "ai_responder" && (
+          <div className="servers-form-row">
+            <label htmlFor="server-ai-backend">AI backend (synthesizes responses)</label>
+            <select
+              id="server-ai-backend"
+              value={form.aiBackendId}
+              onChange={(e) => setField("aiBackendId", e.target.value)}
+              required
+            >
+              <option value="">(choisir un backend)</option>
+              {backends.map((backend) => (
+                <option key={backend.id} value={backend.id}>
+                  {backend.id} ({backend.provider} / {backend.model})
+                </option>
+              ))}
+            </select>
           </div>
         )}
 

@@ -85,8 +85,8 @@ export default function DetectPage(): JSX.Element {
   return (
     <section className="detect-page">
       <div className="page-head">
-        <h1>Reperage</h1>
-        <AssistButton topic="dashboard.overview" label="Reperage" />
+        <h1>Repérage</h1>
+        <AssistButton topic="dashboard.overview" label="Repérage" />
       </div>
       <p className="detect-note">
         Les outils d&apos;observabilite qu&apos;un scanner peut reperer dans le
@@ -166,7 +166,7 @@ export default function DetectPage(): JSX.Element {
             onClick={runScan}
             disabled={scanning}
           >
-            {scanning ? "Reperage..." : "Reperer"}
+            {scanning ? "Repérage..." : "Repérer"}
           </button>
         </div>
 

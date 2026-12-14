@@ -45,6 +45,7 @@ import type {
 } from "../../types/platform";
 import PageHelp from "../../components/help/PageHelp";
 import AssistButton from "../../components/assist/AssistButton";
+import TabBar from "../../components/TabBar";
 import { LogConsole } from "../../components/LogConsole";
 import type { LogLine } from "../../components/LogConsole";
 import AgentRunModal from "../../components/AgentRunModal";
@@ -341,20 +342,7 @@ export default function CampaignsPage(): JSX.Element {
 
       {loading && <p className="camp-loading">Chargement des campagnes...</p>}
 
-      <div className="run-tabs" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            className={tab === t.key ? "run-tab run-tab-active" : "run-tab"}
-            onClick={() => setTab(t.key)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <TabBar tabs={TABS} active={tab} onChange={setTab} />
 
       {tab === "templates" && (
         <section className="panel camp-templates" role="tabpanel">

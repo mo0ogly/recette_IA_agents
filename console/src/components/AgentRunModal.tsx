@@ -39,6 +39,7 @@ import type {
 } from "../types/platform";
 import { voyantFor } from "../lib/runStatus";
 import HelpModal from "./HelpModal";
+import TabBar from "./TabBar";
 import { CampaignStepsView, groupSteps } from "./campaignSteps";
 import type { CampaignStepRef } from "./campaignSteps";
 
@@ -381,6 +382,20 @@ export default function AgentRunModal(props: AgentRunModalProps): JSX.Element | 
   const [tab, setTab] = useState<
     "steps" | "json" | "decide" | "journal" | "verdict" | "traces"
   >(campaignId !== undefined ? "steps" : "json");
+  // Tab set for the shared TabBar: the steps tab exists only for a campaign
+  // run; the journal tab carries the subject's run count in its label. The
+  // count itself is filled in at render time (subjectRuns is defined below).
+  const runTabsFor = (count: number): Array<{ key: typeof tab; label: string }> => {
+    const all: Array<{ key: typeof tab; label: string; when: boolean }> = [
+      { key: "steps", label: "Etapes (agents)", when: isCampaign },
+      { key: "json", label: "Run courant (JSON)", when: true },
+      { key: "journal", label: `Historique des runs (${count})`, when: true },
+      { key: "decide", label: "Decide -> Action", when: true },
+      { key: "verdict", label: "Verdict recette", when: true },
+      { key: "traces", label: "Traces proxy", when: true },
+    ];
+    return all.filter((t) => t.when).map(({ key, label }) => ({ key, label }));
+  };
   // Proxy traces of THIS run (deep-link from the eye).
   const [traces, setTraces] = useState<ProxyTrace[] | null>(null);
   const [tracesDebug, setTracesDebug] = useState<boolean>(true);
@@ -628,63 +643,12 @@ export default function AgentRunModal(props: AgentRunModalProps): JSX.Element | 
       }
       onClose={onClose}
     >
-      <div className="run-tabs" role="tablist">
-        {isCampaign && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "steps"}
-            className={tab === "steps" ? "run-tab run-tab-active" : "run-tab"}
-            onClick={() => setTab("steps")}
-          >
-            Etapes (agents)
-          </button>
-        )}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "json"}
-          className={tab === "json" ? "run-tab run-tab-active" : "run-tab"}
-          onClick={() => setTab("json")}
-        >
-          Run courant (JSON)
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "journal"}
-          className={tab === "journal" ? "run-tab run-tab-active" : "run-tab"}
-          onClick={() => setTab("journal")}
-        >
-          Historique des runs ({subjectRuns.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "decide"}
-          className={tab === "decide" ? "run-tab run-tab-active" : "run-tab"}
-          onClick={() => setTab("decide")}
-        >
-          Decide {"->"} Action
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "verdict"}
-          className={tab === "verdict" ? "run-tab run-tab-active" : "run-tab"}
-          onClick={() => setTab("verdict")}
-        >
-          Verdict recette
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "traces"}
-          className={tab === "traces" ? "run-tab run-tab-active" : "run-tab"}
-          onClick={() => setTab("traces")}
-        >
-          Traces proxy
-        </button>
+      <div className="run-tabs-header">
+        <TabBar
+          tabs={runTabsFor(subjectRuns.length)}
+          active={tab}
+          onChange={setTab}
+        />
         {live && <span className="run-live">en direct</span>}
       </div>
 

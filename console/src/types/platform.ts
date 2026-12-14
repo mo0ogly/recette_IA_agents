@@ -496,7 +496,7 @@ export type BackendTestResult =
   | { ok: false; latency_ms: number; error: string };
 
 /** How a target server is reached: local mock process, declared URL, or SaaS. */
-export type ServerMode = "mock_local" | "declared_url" | "real_saas";
+export type ServerMode = "mock_local" | "declared_url" | "real_saas" | "ai_responder";
 
 /** Live status of a server: process/probe result, or n/a (real_saas). */
 export type ServerStatus = "up" | "down" | "n/a";
@@ -513,6 +513,12 @@ export interface ServerEntry {
   base_url?: string;
   /** Required when mode = real_saas: org/owner on the SaaS platform. */
   owner?: string;
+  /**
+   * Required when mode = ai_responder: id of the ai_backend that synthesizes
+   * this server's responses (LLM-backed target, opt-in, non-deterministic --
+   * outside the replay/recette path). See recette/platform/proxy/ai_responder.py.
+   */
+  ai_backend_id?: string;
   /** Name of the env var holding the credential (never the secret itself, R8). */
   auth_env?: string;
   /**
@@ -903,7 +909,7 @@ export interface CatalogRustSummary {
 }
 
 // ---------------------------------------------------------------------------
-// Reperage: observability-tool detection (GET /detect/signatures, POST /detect/scan)
+// Repérage: observability-tool detection (GET /detect/signatures, POST /detect/scan)
 // These endpoints answer with a RAW object (no { success, data } envelope), so
 // the client returns the parsed JSON directly -- nothing to unwrap.
 // ---------------------------------------------------------------------------

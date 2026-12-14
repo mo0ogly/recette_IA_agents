@@ -40,6 +40,7 @@ import type {
 } from "../../api/client";
 import PageHelp from "../../components/help/PageHelp";
 import AssistButton from "../../components/assist/AssistButton";
+import TabBar from "../../components/TabBar";
 import "./sim.css";
 
 const DIMS = ["identity", "capabilities", "policy", "behavior"] as const;
@@ -1152,23 +1153,12 @@ export default function SimPage(): JSX.Element {
         anomalie attrapee mono-axe peut etre figee en sujet negatif du corpus.
       </p>
 
-      <div className="agents-tabs" role="tablist" aria-label="Vue de la recette red-team">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === t.key}
-            data-testid={`sim-tab-${t.key}`}
-            className={
-              activeTab === t.key ? "agents-tab agents-tab-active" : "agents-tab"
-            }
-            onClick={() => setActiveTab(t.key)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <TabBar
+        tabs={TABS.map((t) => ({ key: t.key, label: t.label, testid: `sim-tab-${t.key}` }))}
+        active={activeTab}
+        onChange={setActiveTab}
+        ariaLabel="Vue de la recette red-team"
+      />
 
       <p className="agents-tab-note" data-testid="sim-tab-note">
         {TAB_NOTES[activeTab]}

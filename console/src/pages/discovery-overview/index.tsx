@@ -156,7 +156,7 @@ export default function DiscoveryPage(): JSX.Element {
             data-testid="discovery-overview-detect"
           >
             <header className="discovery-overview-section-head">
-              <h2 className="discovery-overview-section-title">Reperage</h2>
+              <h2 className="discovery-overview-section-title">Repérage</h2>
               <Link
                 className="discovery-overview-link"
                 to="/detect"

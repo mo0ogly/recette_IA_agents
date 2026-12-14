@@ -140,9 +140,9 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
     ),
   },
   discovery_exchange: {
-    title: "Aide — Discovery x Echange",
+    title: "Aide — Discovery × Échange",
     summary:
-      "Superpose le verdict du discovery sur l'echange reel agent <-> serveur : agent detecte/ghost et echange identifie ou wire-only, en regard du trafic reel (hook + wire).",
+      "Superpose le verdict du discovery sur l'échange réel agent <-> serveur : agent détecté/ghost et échange identifié ou wire-only, en regard du trafic réel (hook + wire).",
     body: (
       <>
         <p>
@@ -173,9 +173,9 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
           hardware boundary. For a live capture, run on Linux.
         </p>
         <p>
-          Cette page met cote a cote <strong>l&apos;echange reel</strong> (les{" "}
-          <code>ProxyTrace</code> de la vue hook + les <code>WireFlow</code> de la vue reseau) et{" "}
-          <strong>ce que le discovery a vu</strong> de ce meme echange. C&apos;est la lisibilite{" "}
+          Cette page met côte à côte <strong>l&apos;échange réel</strong> (les{" "}
+          <code>ProxyTrace</code> de la vue hook + les <code>WireFlow</code> de la vue réseau) et{" "}
+          <strong>ce que le discovery a vu</strong> de ce même échange. C&apos;est la lisibilité{" "}
           <em>du declare au reel</em> rendue verifiable : on ne juge le discovery que sur ce
           qu&apos;il observe.
         </p>
@@ -432,7 +432,7 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
     ),
   },
   live: {
-    title: "Aide — Flux temps reel",
+    title: "Aide — Flux temps réel",
     summary:
       "Diffusion en direct des evenements gouvernes (SSE). Vue derivee, jamais la source de verite (I1).",
     body: (
@@ -446,8 +446,8 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
         </p>
         <h3>Vue derivee, pas la verite (I1)</h3>
         <p>
-          Le transport temps reel ne remplace pas l'event store : il en diffuse
-          une <strong>copie</strong>. Un evenement perdu cote temps reel reste
+          Le transport temps réel ne remplace pas l'event store : il en diffuse
+          une <strong>copie</strong>. Un événement perdu côté temps réel reste
           dans le journal append-only et se retrouve via l'onglet{" "}
           <strong>Audit</strong> (rejouable). Une reconnexion ne rejoue pas
           l'historique ; elle reprend le tail courant.
@@ -710,7 +710,7 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
         </p>
         <ul>
           <li>
-            <strong>Echange agent &lt;-&gt; serveur</strong> : cliquer une ligne
+            <strong>Échange agent &lt;-&gt; serveur</strong> : cliquer une ligne
             (ou la derniere, auto-selectionnee) ouvre le detail dans l'editeur. La{" "}
             <strong>requete</strong> = ce que l'agent demande :{" "}
             <code>action_type</code> + <code>resource</code> (ex{" "}
@@ -2216,7 +2216,7 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
     ),
   },
   probe: {
-    title: "Aide — Probe (Reperage)",
+    title: "Aide — Probe (Repérage)",
     summary:
       "Capture eBPF bornee : prouve ce que la sonde discovery VOIT d'un agent simule, surface par surface. Un agent vu nulle part = echec de la these.",
     body: (
@@ -2548,7 +2548,7 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
     ),
   },
   observability: {
-    title: "Aide — Observabilite (traces)",
+    title: "Aide — Observabilité (traces)",
     summary:
       "Vue arborescente des spans d'un run persiste : une trace par enregistrement, un span par action. Projection lecture seule du log d'audit (I1), deterministe (I4).",
     body: (
@@ -2677,9 +2677,9 @@ export const HELP_TOPICS: Record<HelpTopicKey, HelpTopic> = {
     ),
   },
   metrics: {
-    title: "Aide — Metriques",
+    title: "Aide — Métriques",
     summary:
-      "Metriques operationnelles sur les traces LLM capturees (surface hook in-process) : volume, taux d'erreur, latence p50/p95/p99, tokens et cout, par agent et par outil. Lecture seule.",
+      "Métriques opérationnelles sur les traces LLM capturées (surface hook in-process) : volume, taux d'erreur, latence p50/p95/p99, tokens et coût, par agent et par outil. Lecture seule.",
     body: (
       <>
         <p>

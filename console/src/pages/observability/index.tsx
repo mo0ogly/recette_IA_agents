@@ -189,7 +189,7 @@ export default function ObservabilityPage(): JSX.Element {
   return (
     <section className="page observability-page">
       <div className="page-head">
-        <h1>Observabilite -- traces</h1>
+        <h1>Observabilité -- traces</h1>
         <PageHelp topic="observability" />
         <AssistButton topic="proxy.recent" label="Traces proxy recentes" />
       </div>

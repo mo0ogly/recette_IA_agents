@@ -9,8 +9,9 @@
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ServerEntry, ServerLogTail, ServerStatus } from "../../types/platform";
+import type { AiBackend, ServerEntry, ServerLogTail, ServerStatus } from "../../types/platform";
 import serversFixture from "./__fixtures__/servers.fixture.json";
+import aiBackendsFixture from "./__fixtures__/ai-backends.fixture.json";
 import serversWithPaceFixture from "./__fixtures__/servers-with-pace.fixture.json";
 import startUpFixture from "./__fixtures__/start-up.fixture.json";
 import startBusyPortFixture from "./__fixtures__/start-busy-port.fixture.json";
@@ -37,6 +38,7 @@ vi.mock("../../api/client", async (importOriginal) => {
     testServer: vi.fn(),
     getContainment: vi.fn(),
     setContainment: vi.fn(),
+    listAiBackends: vi.fn(),
   };
 });
 
@@ -48,6 +50,7 @@ import {
   getContainment,
   getServerLog,
   getServerStatus,
+  listAiBackends,
   listServers,
   setContainment,
   startServer,
@@ -98,6 +101,8 @@ describe("ServersPage", () => {
     vi.mocked(getContainment).mockResolvedValue(
       containmentOffFixture as { containment: boolean },
     );
+    // The page fetches ai-backends on mount for the ai_responder picker.
+    vi.mocked(listAiBackends).mockResolvedValue(aiBackendsFixture as AiBackend[]);
   });
 
   afterEach(() => {
@@ -352,6 +357,50 @@ describe("ServersPage", () => {
     await waitFor(() =>
       expect((screen.getByLabelText("Id") as HTMLInputElement).value).toBe(""),
     );
+  });
+
+  it("creates an ai_responder server bound to a backend from the picker", async () => {
+    vi.mocked(listServers).mockResolvedValue([]);
+    vi.mocked(createServer).mockResolvedValue(servers[1]);
+
+    render(<ServersPage />);
+    await screen.findByText("No servers configured.");
+    openConfigTab();
+
+    fireEvent.change(screen.getByLabelText("Id"), { target: { value: "okta-ai" } });
+    fireEvent.change(screen.getByLabelText("System"), { target: { value: "okta" } });
+    fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "ai_responder" } });
+    // The backend picker is populated from listAiBackends (real fixture payload).
+    const picker = await screen.findByLabelText("AI backend (synthesizes responses)");
+    expect(screen.getByRole("option", { name: /skynet-gpt-oss-120b/ })).toBeInTheDocument();
+    fireEvent.change(picker, { target: { value: "skynet-gpt-oss-120b" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    expect(createServer).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(createServer).mock.calls[0][0]).toEqual({
+      id: "okta-ai",
+      system: "okta",
+      mode: "ai_responder",
+      ai_backend_id: "skynet-gpt-oss-120b",
+    });
+  });
+
+  it("blocks an ai_responder create without a backend (client-side validation)", async () => {
+    vi.mocked(listServers).mockResolvedValue([]);
+
+    render(<ServersPage />);
+    await screen.findByText("No servers configured.");
+    openConfigTab();
+
+    fireEvent.change(screen.getByLabelText("Id"), { target: { value: "okta-ai" } });
+    fireEvent.change(screen.getByLabelText("System"), { target: { value: "okta" } });
+    fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "ai_responder" } });
+    fireEvent.submit(screen.getByRole("button", { name: "Create" }).closest("form")!);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Mode ai_responder requires an AI backend.",
+    );
+    expect(createServer).not.toHaveBeenCalled();
   });
 
   it("blocks a mock_local create without a port (client-side validation)", async () => {

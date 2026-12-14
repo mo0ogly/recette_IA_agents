@@ -33,6 +33,7 @@ import type {
 } from "../../types/platform";
 import PageHelp from "../../components/help/PageHelp";
 import AssistButton from "../../components/assist/AssistButton";
+import TabBar from "../../components/TabBar";
 import { LogConsole } from "../../components/LogConsole";
 import { useRunStream } from "../../hooks/useRunStream";
 import AgentRunModal from "../../components/AgentRunModal";
@@ -238,20 +239,12 @@ export default function AgentsPage(): JSX.Element {
         <AssistButton topic="agents.list" label="Agents de recette configures" />
       </div>
 
-      <div className="agents-tabs" role="tablist" aria-label="Vue des agents">
-        {TABS.map(([tab, label]) => (
-          <button
-            key={tab}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab}
-            className={activeTab === tab ? "agents-tab agents-tab-active" : "agents-tab"}
-            onClick={() => setActiveTab(tab)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <TabBar
+        tabs={TABS.map(([key, label]) => ({ key, label }))}
+        active={activeTab}
+        onChange={setActiveTab}
+        ariaLabel="Vue des agents"
+      />
 
       <p className="agents-tab-note" data-testid="agents-tab-note">
         {TAB_NOTES[activeTab]}

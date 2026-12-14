@@ -35,9 +35,9 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Discovery",
     items: [
       { to: "/discovery", label: "Discovery" },
-      { to: "/discovery-exchange", label: "Discovery x Echange" },
+      { to: "/discovery-exchange", label: "Discovery × Échange" },
       { to: "/discovery-overview", label: "Discovery overview" },
-      { to: "/detect", label: "Reperage" },
+      { to: "/detect", label: "Repérage" },
       { to: "/probe", label: "Probe" },
     ],
   },
@@ -68,7 +68,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/runs", label: "Runs" },
       { to: "/flux", label: "Flux" },
-      { to: "/live", label: "Temps reel" },
+      { to: "/live", label: "Temps réel" },
     ],
   },
   {
@@ -81,10 +81,10 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: "Observabilite",
+    label: "Observabilité",
     items: [
-      { to: "/observability", label: "Observabilite" },
-      { to: "/metrics", label: "Metriques" },
+      { to: "/observability", label: "Observabilité" },
+      { to: "/metrics", label: "Métriques" },
       { to: "/graph", label: "Graphe" },
       { to: "/orchestrate", label: "Orchestration" },
       { to: "/proxy", label: "Proxy", badge: "proxy" },
@@ -133,6 +133,32 @@ export default function NavMenu(): JSX.Element {
 
   const closeMenu = (): void => setOpenGroup(null);
 
+  // Arrow-key support inside an open dropdown: Up/Down move focus between the
+  // group's links, Home/End jump to the ends. The links stay plain NavLinks
+  // (Tab works as everywhere else) -- this just adds the menu-convention keys.
+  function onMenuKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      return;
+    }
+    const links = Array.from(
+      event.currentTarget.querySelectorAll<HTMLAnchorElement>(".nav-link"),
+    );
+    if (links.length === 0) {
+      return;
+    }
+    event.preventDefault();
+    const current = links.findIndex((l) => l === document.activeElement);
+    const next =
+      event.key === "ArrowDown"
+        ? (current + 1) % links.length
+        : event.key === "ArrowUp"
+          ? (current - 1 + links.length) % links.length
+          : event.key === "Home"
+            ? 0
+            : links.length - 1;
+    links[next]?.focus();
+  }
+
   return (
     <nav className="app-nav" ref={navRef}>
       <NavLink to={HOME.to} className={navLinkClass}>
@@ -163,7 +189,11 @@ export default function NavMenu(): JSX.Element {
               </span>
             </button>
             {isOpen ? (
-              <div className="nav-dropdown" role="menu">
+              <div
+                className="nav-dropdown"
+                onKeyDown={onMenuKeyDown}
+                aria-label={group.label}
+              >
                 {group.items.map((item) => (
                   <NavItemLink key={item.to} item={item} onNavigate={closeMenu} />
                 ))}

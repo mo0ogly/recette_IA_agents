@@ -163,9 +163,9 @@ export default function LivePage(props: LivePageProps): JSX.Element {
   return (
     <section>
       <div className="page-head">
-        <h1>Flux temps reel</h1>
+        <h1>Flux temps réel</h1>
         <PageHelp topic="live" />
-        <AssistButton topic="audit.recent" label="Evenements temps reel" />
+        <AssistButton topic="audit.recent" label="Événements temps réel" />
       </div>
 
       <div className="live-toolbar">

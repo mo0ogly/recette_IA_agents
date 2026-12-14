@@ -33,17 +33,29 @@ describe("NavMenu", () => {
   it("renders the standalone home link and the six group buttons", () => {
     renderNav();
     expect(screen.getByRole("link", { name: "Tableau de bord" })).toBeInTheDocument();
-    for (const group of ["Discovery", "Recette", "Agents", "Runs & flux", "Gouvernance", "Observabilite"]) {
+    for (const group of ["Discovery", "Recette", "Agents", "Runs & flux", "Gouvernance", "Observabilité"]) {
       expect(screen.getByRole("button", { name: new RegExp(group) })).toBeInTheDocument();
     }
   });
 
   it("keeps group items hidden until the group button is clicked", () => {
     renderNav();
-    expect(screen.queryByRole("link", { name: "Reperage" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Repérage" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Discovery/ }));
-    expect(screen.getByRole("link", { name: "Reperage" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Repérage" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Probe" })).toBeInTheDocument();
+  });
+
+  it("moves focus across the open dropdown's links with the arrow keys", () => {
+    renderNav();
+    fireEvent.click(screen.getByRole("button", { name: /Runs & flux/ }));
+    const first = screen.getByRole("link", { name: "Runs" });
+    first.focus();
+    const dropdown = first.closest(".nav-dropdown") as HTMLElement;
+    fireEvent.keyDown(dropdown, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Flux" }));
+    fireEvent.keyDown(dropdown, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(first);
   });
 
   it("opening one group closes the previously open one", () => {

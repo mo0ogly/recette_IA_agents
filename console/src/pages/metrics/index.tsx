@@ -93,14 +93,14 @@ export default function MetricsPage(): JSX.Element {
   return (
     <section className="page metrics-page">
       <div className="page-head">
-        <h1>Metriques</h1>
+        <h1>Métriques</h1>
         <PageHelp topic="metrics" />
         <AssistButton topic="metrics.summary" label="Synthese des metriques" />
       </div>
       <p className="metrics-note">
-        Metriques operationnelles sur les traces LLM <strong>capturees</strong> (surface hook,
-        in-process) : volume, taux d&apos;erreur, latence (p50/p95/p99), tokens et cout. Vue
-        lecture seule, par agent et par outil -- pas un chemin de decision.
+        Métriques opérationnelles sur les traces LLM <strong>capturees</strong> (surface hook,
+        in-process) : volume, taux d&apos;erreur, latence (p50/p95/p99), tokens et coût. Vue
+        lecture seule, par agent et par outil -- pas un chemin de décision.
       </p>
       {loading && <p className="metrics-loading">Chargement des metriques...</p>}
 

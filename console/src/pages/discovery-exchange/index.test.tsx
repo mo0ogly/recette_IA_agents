@@ -107,7 +107,7 @@ describe("DiscoveryExchangePage", () => {
     expect(outcomes).toContain("identifie");
     expect(outcomes).toContain("ghost");
     // the run-level ghost-exchange signal
-    expect(screen.getByTestId("dx-ghost-count")).toHaveTextContent("1 echange(s) ghost");
+    expect(screen.getByTestId("dx-ghost-count")).toHaveTextContent("1 échange(s) ghost");
     // both agents are DETECTE on the hook surfaces
     expect(within(screen.getByTestId("agent-pr-bot")).getByTestId("agent-outcome")).toHaveTextContent(
       "DETECTE",

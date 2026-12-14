@@ -11,10 +11,19 @@
 import { lazy, Suspense } from "react";
 import type { RunDetail, ReplayResult } from "../../api/client";
 import AssistButton from "../../components/assist/AssistButton";
+import TabBar from "../../components/TabBar";
 
 const MonacoJsonViewer = lazy(() => import("../../components/MonacoJsonViewer"));
 
 type TabKey = "content" | "meta" | "annotations" | "replay";
+
+/** The four detail tabs, labels + testids kept verbatim from the legacy bar. */
+const TABS: Array<{ key: TabKey; label: string }> = [
+  { key: "content", label: "Contenu" },
+  { key: "meta", label: "Meta" },
+  { key: "annotations", label: "Annotations" },
+  { key: "replay", label: "Replay" },
+];
 
 export interface RunDetailViewProps {
   detail: RunDetail;
@@ -169,30 +178,12 @@ export default function RunDetailView({
         </div>
       )}
 
-      {/* Main tab bar */}
-      <div className="runs-tabs" role="tablist">
-        {(["content", "meta", "annotations", "replay"] as TabKey[]).map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            role="tab"
-            className={[
-              "runs-tab",
-              activeTab === tab ? "runs-tab-active" : "",
-            ]
-              .join(" ")
-              .trim()}
-            aria-selected={activeTab === tab}
-            onClick={() => onTabChange(tab)}
-            data-testid={`runs-tab-${tab}`}
-          >
-            {tab === "content" && "Contenu"}
-            {tab === "meta" && "Meta"}
-            {tab === "annotations" && "Annotations"}
-            {tab === "replay" && "Replay"}
-          </button>
-        ))}
-      </div>
+      {/* Main tab bar (shared TabBar; testids `runs-tab-*` preserved) */}
+      <TabBar
+        tabs={TABS.map((t) => ({ key: t.key, label: t.label, testid: `runs-tab-${t.key}` }))}
+        active={activeTab}
+        onChange={onTabChange}
+      />
 
       {/* Content tab */}
       {activeTab === "content" && (

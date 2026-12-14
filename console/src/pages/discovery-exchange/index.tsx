@@ -239,24 +239,24 @@ export default function DiscoveryExchangePage(): JSX.Element {
   return (
     <section className="page dx-page">
       <div className="page-head">
-        <h1>Discovery x Echange</h1>
+        <h1>Discovery × Échange</h1>
         <PageHelp topic="discovery_exchange" />
-        <AssistButton topic="dashboard.overview" label="Discovery x Echange" />
+        <AssistButton topic="dashboard.overview" label="Discovery × Échange" />
         {report !== null && (
           <span
             className={`dx-ghost dx-ghost-${ghosts === 0 ? "ok" : "alert"}`}
             data-testid="dx-ghost-count"
-            title="Echanges wire-only que discovery n'a pu rattacher a aucun agent identifie"
+            title="Échanges wire-only que discovery n'a pu rattacher à aucun agent identifié"
           >
-            {ghosts} echange(s) ghost
+            {ghosts} échange(s) ghost
           </span>
         )}
       </div>
       <p className="dx-note">
         Superpose ce que le <strong>discovery</strong> a vu sur l&apos;
-        <strong>echange reel</strong> agent &lt;-&gt; serveur. A gauche le trafic reel (hook +
+        <strong>échange réel</strong> agent &lt;-&gt; serveur. A gauche le trafic réel (hook +
         wire), a droite le verdict : chaque agent <strong>detecte</strong> (et sur quelles
-        surfaces) ou <strong>ghost</strong>, et chaque echange <strong>identifie</strong> ou
+        surfaces) ou <strong>ghost</strong>, et chaque échange <strong>identifié</strong> ou
         wire-only. Lecture seule.
       </p>
 
@@ -418,7 +418,7 @@ export default function DiscoveryExchangePage(): JSX.Element {
 
       <div className="dx-grid">
         <section className="dx-col" aria-label="echange reel">
-          <h2 className="dx-col-title">Echange reel</h2>
+          <h2 className="dx-col-title">Échange réel</h2>
           {report !== null && lines.length === 0 && tracingOff ? (
             <div className="dx-empty" data-testid="dx-tracing-off">
               <p>

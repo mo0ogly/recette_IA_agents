@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import TabBar from "./TabBar";
 import "./TabbedModal.css";
 
 export interface Tab {
@@ -47,20 +48,14 @@ export default function TabbedModal({ open, title, tabs, onClose }: Props): JSX.
             {"×"}
           </button>
         </div>
-        <div className="tm-tabs" role="tablist">
-          {tabs.map((t, i) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={i === activeIndex}
-              className={`tm-tab ${i === activeIndex ? "tm-tab-active" : ""}`}
-              onClick={() => setActive(i)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <TabBar
+          tabs={tabs.map((t) => ({ key: t.key, label: t.label }))}
+          active={current.key}
+          onChange={(key) => {
+            const idx = tabs.findIndex((t) => t.key === key);
+            if (idx >= 0) setActive(idx);
+          }}
+        />
         <div className="tm-panel" role="tabpanel">
           {current.content}
         </div>
