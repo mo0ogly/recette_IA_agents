@@ -26,7 +26,7 @@ set -euo pipefail
 #   ./recette.sh smoke [--server-port N]               # e2e lab smoke (API + serveur mock + replay)
 #   ./recette.sh wire up|down|status|logs|ca           # optional mitmproxy wire-interception overlay (Docker)
 #   ./recette.sh llm-proxy up|down|status|logs         # optional LiteLLM LLM-gateway overlay (Docker)
-#   ./recette.sh git status|pull|push|sync|branches|clean-merged
+#   ./recette.sh git status|pull|push|push-gitlab|sync|branches|clean-merged
 #
 # Auteur : Fabrice Pizzi - ANSSI
 # ===========================================================================
@@ -54,12 +54,11 @@ _opt() { printf "  ${GREEN}%2s)${NC} %s\n" "$1" "$2"; }
 
 show_main_menu() {
     hdr "inspect_ia_agents recette - gestion"
-    _opt 1 "Services        (lab + API + console UX + statut)"
+    _opt 1 "Services        (TOUT + lab + API + console UX + purge + statut)"
     _opt 2 "Recette         (validate / run / discovery / smoke / campagnes / gates)"
     _opt 3 "Build           (console / docs / rust-discovery / ebpf)"
     _opt 4 "Git"
     _opt 5 "Proxy overlays  (Docker, optionnel)"
-    _opt 6 "Cleanup"
     echo
     _opt 0 "Quitter"
     echo
@@ -121,8 +120,11 @@ submenu_git() {
         hdr "Git"
         _opt 1 "Git statut"
         _opt 2 "Git pull"
-        _opt 3 "Git push"
+        _opt 3 "Git push (origin)"
         _opt 4 "Git sync (fetch + etat)"
+        _opt 5 "Git push-gitlab (miroir nettoye)"
+        _opt 6 "Branches locales (vv)"
+        _opt 7 "Nettoyer les branches mergees"
         echo; _opt 0 "Retour"; echo -n "  Choix : "
         local c; read -r c
         case "${c}" in
@@ -130,6 +132,9 @@ submenu_git() {
             2) "${GIT_SH}" pull; _pause ;;
             3) "${GIT_SH}" push; _pause ;;
             4) "${GIT_SH}" sync; _pause ;;
+            5) "${GIT_SH}" push-gitlab; _pause ;;
+            6) "${GIT_SH}" branches; _pause ;;
+            7) "${GIT_SH}" clean-merged; _pause ;;
             0|q|Q) return ;;
             *) warn "choix invalide"; _pause ;;
         esac
@@ -151,9 +156,10 @@ submenu_services() {
         _opt 9 "Console UX stop"
         _opt 10 "Console UX statut"
         _opt 11 "Console UX logs"
+        _opt 12 "Purger les serveurs web locaux (API, lab, console)"
         echo
-        _opt 12 "Docker lab (sous-menu)"
-        _opt 13 "API gouvernee (sous-menu)"
+        _opt 13 "Docker lab (sous-menu)"
+        _opt 14 "API gouvernee (sous-menu)"
         echo; _opt 0 "Retour"; echo -n "  Choix : "
         local c; read -r c
         case "${c}" in
@@ -168,8 +174,9 @@ submenu_services() {
             9) "${PLATFORM_SH}" console stop; _pause ;;
             10) "${PLATFORM_SH}" console status; _pause ;;
             11) "${PLATFORM_SH}" console logs; _pause ;;
-            12) submenu_docker ;;
-            13) submenu_api ;;
+            12) "${PLATFORM_SH}" purge; _pause ;;
+            13) submenu_docker ;;
+            14) submenu_api ;;
             0|q|Q) return ;;
             *) warn "choix invalide"; _pause ;;
         esac
@@ -203,9 +210,9 @@ submenu_recette() {
         _opt 6 "Recette full (sweep deterministe + RETEX)"
         echo
         _opt 7 "Tests (unittest, local)"
-        _opt 8 "Gates (ruff / mypy / bandit)"
-        _opt 9 "Report (scorecard agrege)"
-        _opt 10 "Tests (docker)"
+        _opt 8 "Tests (docker)"
+        _opt 9 "Gates (ruff / mypy / bandit)"
+        _opt 10 "Report (scorecard agrege)"
         echo; _opt 0 "Retour"; echo -n "  Choix : "
         local c; read -r c
         case "${c}" in
@@ -216,9 +223,9 @@ submenu_recette() {
             5) submenu_campaign ;;
             6) "${CHECKS_SH}" recette-full; _pause ;;
             7) "${CHECKS_SH}" test; _pause ;;
-            8) "${CHECKS_SH}" gates; _pause ;;
-            9) "${CHECKS_SH}" report; _pause ;;
-            10) "${CHECKS_SH}" test --docker; _pause ;;
+            8) "${CHECKS_SH}" test --docker; _pause ;;
+            9) "${CHECKS_SH}" gates; _pause ;;
+            10) "${CHECKS_SH}" report; _pause ;;
             0|q|Q) return ;;
             *) warn "choix invalide"; _pause ;;
         esac
@@ -226,30 +233,45 @@ submenu_recette() {
 }
 
 submenu_proxy() {
+    # Two overlays, one control surface: pick the overlay, then drive it.
+    # A third overlay is one array entry, not four new menu lines.
+    local OVERLAYS=("wire:Wire interception (mitmproxy):${WIRE_SH}"
+                    "llm:LLM-proxy (LiteLLM):${LLM_PROXY_SH}")
+    local default="wire"
     while true; do
         hdr "Proxy overlays (Docker, optionnel)"
-        _opt 1 "Wire interception (mitmproxy) up"
-        _opt 2 "Wire interception down"
-        _opt 3 "Wire interception statut"
-        _opt 4 "Wire interception logs"
-        _opt 5 "LLM-proxy (LiteLLM) up"
-        _opt 6 "LLM-proxy down"
-        _opt 7 "LLM-proxy statut"
-        _opt 8 "LLM-proxy logs"
-        echo; _opt 0 "Retour"; echo -n "  Choix : "
-        local c; read -r c
+        local i name desc
+        for i in "${!OVERLAYS[@]}"; do
+            IFS=: read -r name desc _ <<< "${OVERLAYS[$i]}"
+            _opt $((i + 1)) "${desc}"
+        done
+        echo; _opt 0 "Retour"; echo -n "  Choix [${default}] : "
+        local c; read -r c; c="${c:-${default}}"
         case "${c}" in
-            1) "${WIRE_SH}" up; _pause ;;
-            2) "${WIRE_SH}" down; _pause ;;
-            3) "${WIRE_SH}" status; _pause ;;
-            4) "${WIRE_SH}" logs; _pause ;;
-            5) "${LLM_PROXY_SH}" up; _pause ;;
-            6) "${LLM_PROXY_SH}" down; _pause ;;
-            7) "${LLM_PROXY_SH}" status; _pause ;;
-            8) "${LLM_PROXY_SH}" logs; _pause ;;
+            1|2) ;;
             0|q|Q) return ;;
-            *) warn "choix invalide"; _pause ;;
+            *) warn "choix invalide"; _pause; continue ;;
         esac
+        default="${c}"
+        IFS=: read -r name desc _ <<< "${OVERLAYS[$((c - 1))]}"
+        local sh; sh="${OVERLAYS[$((c - 1))]#*:}"; sh="${sh#*:}"
+        while true; do
+            hdr "Overlay ${name} -- ${desc}"
+            _opt 1 "up"
+            _opt 2 "down"
+            _opt 3 "statut"
+            _opt 4 "logs"
+            echo; _opt 0 "Retour"; echo -n "  Choix : "
+            local a; read -r a
+            case "${a}" in
+                1) "${sh}" up; _pause ;;
+                2) "${sh}" down; _pause ;;
+                3) "${sh}" status; _pause ;;
+                4) "${sh}" logs; _pause ;;
+                0|q|Q) break ;;
+                *) warn "choix invalide"; _pause ;;
+            esac
+        done
     done
 }
 
@@ -274,20 +296,6 @@ submenu_build() {
             5) "${CHECKS_SH}" discovery-build; _pause ;;
             6) "${CHECKS_SH}" probe-ebpf-build; _pause ;;
             7) "${CHECKS_SH}" probe-grant-caps; _pause ;;
-            0|q|Q) return ;;
-            *) warn "choix invalide"; _pause ;;
-        esac
-    done
-}
-
-submenu_cleanup() {
-    while true; do
-        hdr "Nettoyage"
-        _opt 1 "Purger les serveurs web locaux (API, lab, console)"
-        echo; _opt 0 "Retour"; echo -n "  Choix : "
-        local c; read -r c
-        case "${c}" in
-            1) "${PLATFORM_SH}" purge; _pause ;;
             0|q|Q) return ;;
             *) warn "choix invalide"; _pause ;;
         esac
@@ -342,7 +350,6 @@ menu_loop() {
             3)  submenu_build ;;
             4)  submenu_git ;;
             5)  submenu_proxy ;;
-            6)  submenu_cleanup ;;
             0|q|Q) info "Bye"; exit 0 ;;
             *)  warn "choix invalide"; _pause ;;
         esac
@@ -373,7 +380,7 @@ case "${cmd}" in
     llm-proxy)                         "${LLM_PROXY_SH}" "$@" ;;
     git)                               "${GIT_SH}" "$@" ;;
     -h|--help|help)
-        sed -n '4,23p' "${ROOT}/recette.sh" | sed 's/^# \{0,1\}//' ;;
+        sed -n '4,28p' "${ROOT}/recette.sh" | sed 's/^# \{0,1\}//' ;;
     *)  err "commande inconnue: ${cmd}"; \
         echo "  voir: ./recette.sh --help"; exit 1 ;;
 esac
