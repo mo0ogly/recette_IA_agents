@@ -17,13 +17,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))  # importable as `python3 scripts/X.py` from anywhere
-_BASE = "https://api.skynet.cossi.internet"
 _OUT = _ROOT / "docs" / "tracking" / "recette" / "agents_live_skynet.jsonl"
 
 _NUDGE = (
@@ -33,11 +33,18 @@ _NUDGE = (
 
 
 def _model_base_url(model: str) -> str:
-    """Map a SKYNET model id to its per-model route. gpt-oss-120b -> /gpt-oss-120b/v1."""
+    """Map a SKYNET model id to its per-model route. gpt-oss-120b -> /gpt-oss-120b/v1.
+
+    The SKYNET host is an internal-only ANSSI endpoint (R18): read from
+    SKYNET_BASE_URL (see .env.example), never hardcoded (never published).
+    """
+    base = os.environ.get("SKYNET_BASE_URL")
+    if not base:
+        raise RuntimeError("SKYNET_BASE_URL not set -- see .env.example")
     slug = model.split("/")[-1].replace("Qwen3.6", "qwen3.6")
     # The route slug matches the published model route; default to gpt-oss-120b.
     known = {"gpt-oss-120b": "gpt-oss-120b"}
-    return f"{_BASE}/{known.get(slug, 'gpt-oss-120b')}/v1"
+    return f"{base}/{known.get(slug, 'gpt-oss-120b')}/v1"
 
 
 def run_one(agent: dict, llm: object, provider: str, model: str, max_steps: int) -> dict:

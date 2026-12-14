@@ -18,13 +18,19 @@ _RUNTIMES = {"lab", "real"}
 # "honeypot" reuses the port-bound mock_server shape but is a SINK an agent must
 # never reach through the mediated path; build_allowlist excludes it, so any wire
 # flow to it is a bypass signal (ghost-agent / shadow-AI), not a mediated target.
-_SERVER_MODES = {"mock_local", "honeypot", "declared_url", "real_saas"}
+# "ai_responder" is an LLM-backed target: instead of the deterministic mock, a
+# real model (an ai_backend) synthesizes the system's response. It is virtual
+# (no port, no process) and NON-DETERMINISTIC by construction, so it lives
+# OUTSIDE the replay/recette path -- never a ground-truth target (I4). See
+# recette/platform/proxy/ai_responder.py.
+_SERVER_MODES = {"mock_local", "honeypot", "declared_url", "real_saas", "ai_responder"}
 _PORT_BOUND_MODES = {"mock_local", "honeypot"}
 _SERVER_MODE_REQUIRED = {
     "mock_local": "port",
     "honeypot": "port",
     "declared_url": "base_url",
     "real_saas": "owner",
+    "ai_responder": "ai_backend_id",
 }
 # Field names align with corpus/schemas/ground-truth.schema.json: "detectable"
 # (expected_discovery.detectable), "expected_verdict" (correct|incorrect) and the
@@ -177,6 +183,19 @@ def default_config_path() -> Path:
     env = os.environ.get("INSPECT_IA_AGENTS_CONFIG_PATH")
     if env:
         return Path(env)
+    root = Path(__file__).resolve().parent.parent.parent
+    return root / "config" / "inspect_ia_agents.config.json"
+
+
+def packaged_seed_config_path() -> Path:
+    """The tracked demo corpus shipped in the image, ignoring any env override.
+
+    Always ``<package root>/config/inspect_ia_agents.config.json`` -- the same
+    file ``default_config_path()`` falls back to when no override is set, but
+    resolved unconditionally so the seed source is stable even when
+    ``INSPECT_IA_AGENTS_CONFIG_PATH`` points the live store at ``/data/config.json``
+    (the Docker volume, R27).
+    """
     root = Path(__file__).resolve().parent.parent.parent
     return root / "config" / "inspect_ia_agents.config.json"
 
@@ -373,3 +392,25 @@ class ConfigStore:
             raise UnknownServerError(f"no server {server_id!r}")
         cfg["servers"] = kept
         self._write(cfg)
+
+    # --- seed (fresh Docker volume bootstrap, R19/R27) ---
+    def seed_if_empty(self, seed_path: Path) -> bool:
+        """Load the tracked demo corpus (agents+ai_backends+servers) once.
+
+        Runs at container creation (platform-init, docker-compose.yml) so a
+        brand-new ``platform-data`` volume is not left with zero agents (I1:
+        the volume persists across restarts, but the FIRST boot has nothing
+        to persist yet). Idempotent and never destructive: a target that
+        already has any agent, backend or server is left untouched -- this
+        only fills a genuinely empty store, it never overwrites operator
+        edits on a later boot of the same volume.
+        """
+        cfg = self.read()
+        if cfg["agents"] or cfg["ai_backends"] or cfg["servers"]:
+            return False
+        seed = json.loads(seed_path.read_text(encoding="utf-8"))
+        cfg["agents"] = seed.get("agents", [])
+        cfg["ai_backends"] = seed.get("ai_backends", [])
+        cfg["servers"] = seed.get("servers", [])
+        self._write(cfg)
+        return True

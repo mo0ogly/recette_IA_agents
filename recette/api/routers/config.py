@@ -77,28 +77,29 @@ _PROVIDER_ENV_KEY = {
     "bedrock": "AWS_BEARER_TOKEN_BEDROCK",
 }
 
+
 # Providers that take a base_url alongside the key. "required" means the backend
 # cannot resolve without it (openai_compat: the host IS the provider); "optional"
 # means it overrides a sensible default (bedrock: the region host).
-# The internal gateway routes each model at its own base_url
-# (api.skynet.cossi.internet/<slug>/v1). This map lets the console auto-fill
-# base_url when a gateway model is picked, so the operator never hand-types the
-# per-model route. Keys match the gateway's curated model list (the 6 chat-capable
-# routes, verified live, R13); the two non-chat routes are absent.
-_SKYNET = "https://api.skynet.cossi.internet"
-_PROVIDER_MODEL_ENDPOINTS: dict[str, dict[str, str]] = {
-    "skynet": {
-        "openai/gpt-oss-120b": f"{_SKYNET}/gpt-oss-120b/v1",
-        "Foundation-Sec-8B-Reasoning-Q4_K_M.gguf": f"{_SKYNET}/foundationsec/v1",
-        "GLM-4.6V-Q4_K_M-00001-of-00002.gguf": f"{_SKYNET}/glm46v/v1",
-        "gemma-4-31B-it-BF16-00001-of-00002.gguf": f"{_SKYNET}/gemma/v1",
-        "qwen3.6-35b-a3b": f"{_SKYNET}/qwen3.6/v1",
-        "mistralai/Voxtral-Mini-3B-2507": f"{_SKYNET}/voxtral/v1",
-    },
-}
-# "internal" shares the same per-model endpoint map (same object) so the alias
-# never drifts from the routes it points at.
-_PROVIDER_MODEL_ENDPOINTS["internal"] = _PROVIDER_MODEL_ENDPOINTS["skynet"]
+# SKYNET routes each model at its own base_url. The host is an internal-only ANSSI
+# endpoint (R18): never hardcoded here (never published) -- read from SKYNET_BASE_URL
+# (see .env.example) at request time, so this map lets the console auto-fill base_url
+# when a SKYNET model is picked. Keys match _PROVIDER_MODELS["skynet"] (the 6
+# chat-capable routes, verified live, R13); the two non-chat routes are absent.
+def _skynet_model_endpoints() -> dict[str, str]:
+    base = os.environ.get("SKYNET_BASE_URL")
+    if not base:
+        return {}
+    return {
+        "openai/gpt-oss-120b": f"{base}/gpt-oss-120b/v1",
+        "Foundation-Sec-8B-Reasoning-Q4_K_M.gguf": f"{base}/foundationsec/v1",
+        "GLM-4.6V-Q4_K_M-00001-of-00002.gguf": f"{base}/glm46v/v1",
+        "gemma-4-31B-it-BF16-00001-of-00002.gguf": f"{base}/gemma/v1",
+        "qwen3.6-35b-a3b": f"{base}/qwen3.6/v1",
+        "mistralai/Voxtral-Mini-3B-2507": f"{base}/voxtral/v1",
+    }
+
+
 
 _PROVIDER_BASE_URL = {
     "openai_compat": "required",
@@ -132,9 +133,13 @@ def _provider_catalog() -> list[dict]:
                 # empty when none are curated -> the UI offers a free-text field.
                 "models": models,
                 "default_model": models[0] if models else None,
-                # Per-model base_url map (the internal gateway routes per model); {} for the
-                # rest. The console auto-fills base_url from the picked model.
-                "model_endpoints": _PROVIDER_MODEL_ENDPOINTS.get(provider, {}),
+                # Per-model base_url map (the internal gateway routes per model);
+                # "internal" is the neutral alias of "skynet" (same routes);
+                # {} for the rest. The console auto-fills base_url from the
+                # picked model.
+                "model_endpoints": (
+                    _skynet_model_endpoints() if provider in ("skynet", "internal") else {}
+                ),
             }
         )
     return catalog
@@ -493,13 +498,22 @@ def stop_server(request: Request, server_id: str) -> dict:
 
 @router.get("/servers/{server_id}/status")
 def server_status(request: Request, server_id: str) -> dict:
-    """Live status per mode: process poll, URL probe, or n/a (real_saas)."""
+    """Live status per mode: process poll, URL probe, backend-key check, or n/a."""
     server = _get_server_or_404(request, server_id)
     mode = server.get("mode")
     if mode == "mock_local":
         return {"status": _manager(request).status(server_id)}
     if mode == "declared_url":
         return {"status": _probe_base_url(server.get("base_url", ""))}
+    if mode == "ai_responder":
+        # Virtual (no process): ready when its ai_backend key resolves (R8),
+        # otherwise "down" -- a run would fail on the missing key, so report it.
+        backend_id = server.get("ai_backend_id", "")
+        backend = _store(request).get_ai_backend(backend_id)
+        if backend is None:
+            return {"status": "down"}
+        ready = _key_configured(backend.get("provider", ""), backend_id, _secrets(request))
+        return {"status": "up" if ready else "down"}
     return {"status": "n/a"}
 
 
@@ -567,8 +581,21 @@ def test_server(request: Request, server_id: str, body: dict | None = _OPTIONAL_
         raise HTTPException(status_code=400, detail="action_type is required")
     try:
         # A single-entry registry: resolve_proxy validates mode/port and refuses
-        # real_saas or a malformed entry (fail-safe, never the wrong target).
-        proxy = resolve_proxy({"server": server_id}, [server], LabHttpProxy())
+        # real_saas or a malformed entry (fail-safe, never the wrong target). An
+        # ai_responder server is resolved via the injected factory (LLM-backed,
+        # opt-in), built from the app's config + secret store + llm factory (R8).
+        from ..runners import make_ai_responder_factory
+
+        proxy = resolve_proxy(
+            {"server": server_id},
+            [server],
+            LabHttpProxy(),
+            ai_responder_factory=make_ai_responder_factory(
+                _store(request),
+                _secrets(request),
+                request.app.state.llm_factory,
+            ),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     event = PlatformActionEvent(

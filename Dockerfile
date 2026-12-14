@@ -6,8 +6,9 @@
 # would break corpus resolution -- do not switch to a wheel install.
 #
 # Stages:
-#   runtime -- minimal: jsonschema + the editable recette package + corpus only.
-#              Non-root. Used by the discovery-mock service and the recette runner.
+#   runtime -- minimal: jsonschema + the editable recette package + corpus + the
+#              tracked demo config (agents/ai_backends/servers seed). Non-root.
+#              Used by the discovery-mock service and the recette runner.
 #   audit   -- runtime + strict-gate tooling (ruff/mypy/bandit/pip-audit/pytest)
 #              + tests + scripts. Used by the gates and tests services so CI == local.
 
@@ -29,6 +30,9 @@ RUN groupadd --system recette && \
 COPY pyproject.toml ./
 COPY recette ./recette
 COPY corpus ./corpus
+# Tracked demo corpus (agents/ai_backends/servers) -- seeded into a fresh
+# platform-data volume by platform-init (see recette/platform/seed_demo_config.py).
+COPY config ./config
 
 # Runtime dep + editable install (keeps corpus a sibling of recette as required).
 # [bundle] brings cryptography so `recette bundle-verify` works and its tests run for real.

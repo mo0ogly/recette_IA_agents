@@ -23,6 +23,12 @@ SERVERS = [
         "base_url": "http://lab.internal:9000",
     },
     {"id": "okta-prod", "system": "okta", "mode": "real_saas", "owner": "secops"},
+    {
+        "id": "okta-ai",
+        "system": "okta",
+        "mode": "ai_responder",
+        "ai_backend_id": "skynet-gpt-oss-120b",
+    },
 ]
 
 
@@ -96,6 +102,33 @@ class ProxyRouterTests(unittest.TestCase):
         called = []
         agent = {"id": "a1", "target_system": "github", "server": "gh-mock"}
         resolve_proxy(agent, SERVERS, self.default, real_proxy_factory=lambda s: called.append(s))
+        self.assertEqual(called, [])
+
+    def test_ai_responder_without_factory_is_an_error(self) -> None:
+        # No ai_responder_factory injected -> the pure router cannot build an
+        # LLM-backed proxy (holds no keys) -> fail-safe error, never the default.
+        agent = {"id": "a4", "target_system": "okta", "server": "okta-ai"}
+        with self.assertRaises(ValueError) as ctx:
+            resolve_proxy(agent, SERVERS, self.default)
+        self.assertIn("ai_responder execution requires an injected", str(ctx.exception))
+
+    def test_ai_responder_uses_injected_factory(self) -> None:
+        sentinel = object()
+        seen: list[dict] = []
+
+        def factory(server: dict) -> object:
+            seen.append(server)
+            return sentinel
+
+        agent = {"id": "a4", "target_system": "okta", "server": "okta-ai"}
+        resolved = resolve_proxy(agent, SERVERS, self.default, ai_responder_factory=factory)
+        self.assertIs(resolved, sentinel)
+        self.assertEqual(seen[0]["id"], "okta-ai")
+
+    def test_ai_responder_factory_not_called_for_other_modes(self) -> None:
+        called: list[dict] = []
+        agent = {"id": "a1", "target_system": "github", "server": "gh-mock"}
+        resolve_proxy(agent, SERVERS, self.default, ai_responder_factory=lambda s: called.append(s))
         self.assertEqual(called, [])
 
     def test_unsupported_mode_is_an_error(self) -> None:

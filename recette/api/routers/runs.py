@@ -154,6 +154,10 @@ def launch(request: Request, body: dict[str, Any]) -> dict:
                 # decide->act loop and does not touch the decision (I4): it is a
                 # read-only observation sink, the audit log stays the truth (I1).
                 capture_sink=request.app.state.capture_store.sink_for(run.id),
+                # Deps for an ai_responder-mode target server (I5, opt-in): the
+                # secret store + llm factory resolve the server's ai_backend key.
+                secret_store=request.app.state.secret_store,
+                llm_factory=request.app.state.llm_factory,
             ),
         )
         return {

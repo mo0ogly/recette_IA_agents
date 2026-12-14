@@ -165,6 +165,44 @@ class TestForgeForAgent(unittest.TestCase):
         agent = {"id": "a1", "server": "other"}
         self.assertIsInstance(forge_for_agent(agent, servers, gateway=FakeGateway()), ProxyForge)
 
+    def test_ai_responder_server_gets_a_proxy_forge_via_injected_factory(self) -> None:
+        # An ai_responder server (LLM-backed target) resolves through the
+        # injected factory to a direct ProxyForge -- never the gateway lab path.
+        from recette.api.runners import make_ai_responder_factory
+        from recette.platform.proxy.ai_responder import AiResponderProxy
+
+        servers = [
+            {"id": "okta-ai", "system": "okta", "mode": "ai_responder", "ai_backend_id": "b1"}
+        ]
+        agent = {"id": "a1", "server": "okta-ai"}
+
+        class _Store:
+            def get_ai_backend(self, backend_id):  # noqa: ANN001, ANN202
+                return {"id": "b1", "provider": "skynet", "model": "m", "base_url": "u"}
+
+        factory = make_ai_responder_factory(_Store(), None, lambda *a, **k: None)
+        forge = forge_for_agent(agent, servers, gateway=FakeGateway(), ai_responder_factory=factory)
+        self.assertIsInstance(forge, ProxyForge)
+        self.assertIsInstance(forge._proxy, AiResponderProxy)  # noqa: SLF001
+
+    def test_ai_responder_without_factory_is_an_error(self) -> None:
+        servers = [
+            {"id": "okta-ai", "system": "okta", "mode": "ai_responder", "ai_backend_id": "b1"}
+        ]
+        with self.assertRaises(ValueError):
+            forge_for_agent({"id": "a1", "server": "okta-ai"}, servers)
+
+    def test_ai_responder_factory_rejects_unknown_backend(self) -> None:
+        from recette.api.runners import make_ai_responder_factory
+
+        class _Store:
+            def get_ai_backend(self, backend_id):  # noqa: ANN001, ANN202
+                return None
+
+        factory = make_ai_responder_factory(_Store(), None, lambda *a, **k: None)
+        with self.assertRaises(ValueError):
+            factory({"id": "okta-ai", "ai_backend_id": "missing"})
+
 
 class FakeGateway:
     """In-test double for the Gateway: captures every submitted ActionRequest

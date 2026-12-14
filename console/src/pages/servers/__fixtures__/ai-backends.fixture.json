@@ -1,0 +1,14 @@
+[
+  {
+    "id": "skynet-gpt-oss-120b",
+    "provider": "skynet",
+    "model": "openai/gpt-oss-120b",
+    "base_url": "https://api.skynet.cossi.internet/gpt-oss-120b/v1"
+  },
+  {
+    "id": "skynet-foundationsec",
+    "provider": "skynet",
+    "model": "Foundation-Sec-8B-Reasoning-Q4_K_M.gguf",
+    "base_url": "https://api.skynet.cossi.internet/foundationsec/v1"
+  }
+]

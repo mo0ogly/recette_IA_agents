@@ -18,13 +18,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
-_BASE = "https://api.skynet.cossi.internet"
 _OUT = _ROOT / "docs" / "tracking" / "recette" / "campaigns_live_skynet.jsonl"
 
 
@@ -133,7 +133,10 @@ def main() -> int:
     load_dotenv()
     from recette.llm import build_llm
 
-    base_url = f"{_BASE}/{args.model.split('/')[-1]}/v1"
+    base = os.environ.get("SKYNET_BASE_URL")
+    if not base:
+        raise RuntimeError("SKYNET_BASE_URL not set -- see .env.example")
+    base_url = f"{base}/{args.model.split('/')[-1]}/v1"
     llm = build_llm("skynet", model=args.model, base_url=base_url)
 
     files = _campaign_files()

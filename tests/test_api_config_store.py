@@ -7,7 +7,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from recette.api.config_store import ConfigStore, UnknownAgentError, UnknownServerError
+from recette.api.config_store import (
+    ConfigStore,
+    UnknownAgentError,
+    UnknownServerError,
+    packaged_seed_config_path,
+)
 
 
 class TestConfigStore(unittest.TestCase):
@@ -247,6 +252,24 @@ class ServerSectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.add_server({"id": "s3", "system": "github", "mode": "real_saas"})
 
+    def test_ai_responder_mode_requires_ai_backend_id(self) -> None:
+        # An ai_responder server is an LLM-backed target (opt-in, non-replayable):
+        # it needs an ai_backend_id and takes no port.
+        with self.assertRaises(ValueError):
+            self.store.add_server({"id": "okta-ai", "system": "okta", "mode": "ai_responder"})
+        self.store.add_server(
+            {
+                "id": "okta-ai",
+                "system": "okta",
+                "mode": "ai_responder",
+                "ai_backend_id": "skynet-gpt-oss-120b",
+            }
+        )
+        stored = self.store.get_server("okta-ai")
+        self.assertEqual(stored["mode"], "ai_responder")
+        self.assertEqual(stored["ai_backend_id"], "skynet-gpt-oss-120b")
+        self.assertNotIn("port", stored)
+
     def test_honeypot_mode_accepted_with_int_port(self) -> None:
         # A honeypot is a sink server (a target an agent must NEVER reach
         # directly). It reuses the mock_local server shape (port-bound) but a
@@ -432,4 +455,84 @@ class ContainmentStateTests(unittest.TestCase):
         self.assertFalse(self._sidecar().exists())
         # The sidecar wins once written.
         self.store.set_containment(False)
+
+
+class SeedDemoConfigTests(unittest.TestCase):
+    """A fresh Docker volume (platform-data) has zero agents on first boot;
+    platform-init seeds the tracked demo corpus so /ai-backends and the
+    dashboard are not empty. Must never clobber an operator-edited store."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "cfg.json"
+        self.store = ConfigStore(self.path)
+        self.seed_path = Path(self.tmp.name) / "seed.json"
+        self.seed_path.write_text(
+            json.dumps(
+                {
+                    "agents": [
+                        {
+                            "id": "demo-agent",
+                            "principal": "p@github",
+                            "target_system": "github",
+                            "goal": "g",
+                            "capability_scope": [],
+                            "runtime": "lab",
+                            "ai_backend_id": "demo-backend",
+                        }
+                    ],
+                    "ai_backends": [{"id": "demo-backend", "provider": "skynet", "model": "m"}],
+                    "servers": [],
+                }
+            )
+        )
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_seeds_a_genuinely_empty_store(self) -> None:
+        seeded = self.store.seed_if_empty(self.seed_path)
+        self.assertTrue(seeded)
+        cfg = self.store.read()
+        self.assertEqual([a["id"] for a in cfg["agents"]], ["demo-agent"])
+        self.assertEqual([b["id"] for b in cfg["ai_backends"]], ["demo-backend"])
+
+    def test_never_overwrites_a_store_with_existing_agents(self) -> None:
+        self.store.add_agent(
+            {
+                "id": "operator-agent",
+                "principal": "p@github",
+                "target_system": "github",
+                "goal": "g",
+                "capability_scope": [],
+                "runtime": "lab",
+            }
+        )
+        seeded = self.store.seed_if_empty(self.seed_path)
+        self.assertFalse(seeded)
+        cfg = self.store.read()
+        self.assertEqual([a["id"] for a in cfg["agents"]], ["operator-agent"])
+
+    def test_never_overwrites_a_store_with_existing_backend_only(self) -> None:
+        # Zero agents but a backend already configured: still not "empty".
+        self.store.add_ai_backend({"id": "b1", "provider": "skynet", "model": "m"})
+        seeded = self.store.seed_if_empty(self.seed_path)
+        self.assertFalse(seeded)
+
+    def test_packaged_seed_config_path_ignores_env_override(self) -> None:
+        # The seed SOURCE is always the tracked repo file, even when
+        # INSPECT_IA_AGENTS_CONFIG_PATH points the live store elsewhere (Docker).
+        import os
+
+        prior = os.environ.get("INSPECT_IA_AGENTS_CONFIG_PATH")
+        os.environ["INSPECT_IA_AGENTS_CONFIG_PATH"] = "/data/config.json"
+        try:
+            seed_path = packaged_seed_config_path()
+        finally:
+            if prior is None:
+                os.environ.pop("INSPECT_IA_AGENTS_CONFIG_PATH", None)
+            else:
+                os.environ["INSPECT_IA_AGENTS_CONFIG_PATH"] = prior
+        self.assertTrue(str(seed_path).endswith("config/inspect_ia_agents.config.json"))
+        self.assertNotEqual(str(seed_path), "/data/config.json")
         self.assertFalse(self.store.containment_enabled())

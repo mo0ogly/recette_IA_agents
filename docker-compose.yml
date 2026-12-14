@@ -64,16 +64,20 @@ services:
 
   # --- governed-execution platform lab (L1) ---
 
-  # One-shot root chown: a fresh named volume mountpoint is root-owned, while
-  # the runtime image runs as the non-root 'recette' user (least privilege).
-  # The API service itself stays non-root.
+  # One-shot init: seed the demo corpus (agents/ai_backends/servers) into a
+  # brand-new volume (idempotent, never overwrites an already-seeded or
+  # operator-edited config, see ConfigStore.seed_if_empty), then chown -R so
+  # the non-root 'recette' user (the api service) can write it. The API
+  # service itself stays non-root.
   platform-init:
     build:
       context: .
       target: runtime
     image: ia_agent-recette:runtime
     user: root
-    command: chown -R recette:recette /data
+    environment:
+      INSPECT_IA_AGENTS_CONFIG_PATH: /data/config.json
+    command: sh -c "python -m recette.platform.seed_demo_config && chown -R recette:recette /data"
     volumes:
       - platform-data:/data
 
@@ -86,11 +90,11 @@ services:
     image: ia_agent-recette:runtime
     command: python -m recette.lab.mock_server
     environment:
-      INSPECT_IA_AGENTS_LAB_PORT: "8082"
+      INSPECT_IA_AGENTS_LAB_PORT: "8091"
     ports:
-      - "${LAB_HOST_PORT:-8082}:8082"
+      - "${LAB_HOST_PORT:-8091}:8091"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8082/healthz')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8091/healthz')"]
       interval: 3s
       timeout: 3s
       retries: 10
@@ -112,20 +116,39 @@ services:
     environment:
       INSPECT_IA_AGENTS_API_HOST: 0.0.0.0
       INSPECT_IA_AGENTS_API_PORT: "8090"
-      INSPECT_IA_AGENTS_LAB_URL: http://lab-mock:8082
+      INSPECT_IA_AGENTS_LAB_URL: http://lab-mock:8091
       INSPECT_IA_AGENTS_EVENT_STORE_PATH: /data/events.db
       INSPECT_IA_AGENTS_POLICIES_DIR: /data/policies
       INSPECT_IA_AGENTS_CONFIG_PATH: /data/config.json
+      # Proxy side-effect tracing systematically ON (cockpit network log): the
+      # governed platform always runs observable, never opt-in silent (R25
+      # legibility-first). See recette/api/routers/proxy.py for the ring buffer.
+      # Interpolatable so a deployment can still silence it deliberately.
+      INSPECT_IA_AGENTS_PROXY_DEBUG: "${INSPECT_IA_AGENTS_PROXY_DEBUG:-on}"
       # Per-backend API keys live on the persistent volume like the config, NOT
       # the ephemeral in-container default (/app/data): otherwise a key set via
       # the console is wiped on the next rebuild/restart ("my key is gone").
       INSPECT_IA_AGENTS_BACKEND_SECRETS_PATH: /data/backend_secrets.json
-      # Proxy debug ON by default under Docker (the runtime of record, R27) so
-      # the console App-traces panel is populated out of the box, matching what
-      # the bare-host `platform up` already exports. Overridable per deployment.
-      INSPECT_IA_AGENTS_PROXY_DEBUG: "${INSPECT_IA_AGENTS_PROXY_DEBUG:-on}"
+      # Console origin (R19 canonical :5174) allowed by default; app.py also
+      # accepts 5173 for a bare-host dev console started without the override.
+      # Loopback origins by default; interpolatable so LAN exposure can add a
+      # remote-reachable console origin (e.g. http://10.200.192.4:5174) without
+      # editing this file -- export INSPECT_IA_AGENTS_CORS_ORIGINS before `docker compose up api`.
+      INSPECT_IA_AGENTS_CORS_ORIGINS: "${INSPECT_IA_AGENTS_CORS_ORIGINS:-http://localhost:5174,http://127.0.0.1:5174,http://localhost:5173,http://127.0.0.1:5173}"
+      # Provider keys forwarded from the host environment (R8/R18): the value
+      # itself lives only in .env / data/backend_secrets.json (gitignored),
+      # never in this file. Empty default keeps compose from failing when a
+      # key is absent (that provider's ai_backend just reports key not configured).
+      SKYNET_API_KEY: "${SKYNET_API_KEY:-}"
+      SKYNET_BASE_URL: "${SKYNET_BASE_URL:-}"
     volumes:
       - platform-data:/data
+      # Trust the host's CA bundle (read-only) so calls to an internal-PKI
+      # endpoint (e.g. SKYNET, ANSSI-issued cert) verify inside the container.
+      # No cert content lives in git: this only binds a host path. The host
+      # provisions its trust store at the OS level (update-ca-certificates),
+      # outside this repo.
+      - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
     ports:
       - "${API_HOST_PORT:-8090}:8090"
     healthcheck:

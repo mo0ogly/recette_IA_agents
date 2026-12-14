@@ -15,7 +15,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from ..adapters import ReferenceDiscoveryAdapter, ReferenceIdentificationAdapter
 from ..discovery_harness import (
@@ -38,9 +38,11 @@ from ..platform.netname.resolver import ResolutionDenied
 
 if TYPE_CHECKING:
     from ..capture.llm_trace import LlmCallTrace
+    from ..platform.proxy.ai_responder import _SecretStore
+from ..platform.proxy.ai_responder import AiResponderProxy
 from ..platform.proxy.lab_proxy import LabHttpProxy, lab_url_from_env
 from ..platform.proxy.protocol import ExecutionResult, ExternalSystemProxy
-from ..platform.proxy.router import resolve_proxy
+from ..platform.proxy.router import AiResponderFactory, resolve_proxy
 from ..platform.proxy.tracing import TraceRecorder, TracingProxy
 from ..recording import Recording, replay_backend
 from ..scorecard import Scorecard
@@ -381,6 +383,53 @@ def _lab_port() -> int | None:
         return None
 
 
+def make_ai_responder_factory(
+    config_store: ConfigStore | None,
+    secret_store: object | None,
+    llm_factory: Callable[..., LlmBackend] | None = None,
+) -> AiResponderFactory:
+    """Build the injected factory for ``ai_responder`` servers (I5, opt-in).
+
+    Resolves the server's ``ai_backend_id`` against the config store to get the
+    provider/model/base_url, then constructs an AiResponderProxy whose key is
+    resolved from the secret store + env fallback (R8). Kept out of the pure
+    router (router.py) so no I/O leaks into the decision path (I4). A server
+    referencing an unknown backend raises ValueError (fail-safe: the run fails,
+    never executes against an unconfigured target).
+    """
+    factory = llm_factory
+    if factory is None:
+        from ..llm import build_llm
+
+        factory = build_llm
+
+    def build(server: dict) -> ExternalSystemProxy:
+        backend_id = server.get("ai_backend_id")
+        backend = (
+            config_store.get_ai_backend(backend_id or "") if config_store is not None else None
+        )
+        if backend is None:
+            raise ValueError(
+                f"ai_responder server {server.get('id', '?')!r} references "
+                f"unknown ai_backend {backend_id!r}"
+            )
+        fqdn = server.get("fqdn")
+        return AiResponderProxy(
+            provider=backend["provider"],
+            model=backend["model"],
+            base_url=backend.get("base_url"),
+            backend_id=str(backend_id),
+            system_name=str(server.get("system") or server.get("id") or "system"),
+            llm_factory=factory,
+            # app.state stores arrive untyped (object); the proxy's structural
+            # protocol only needs get_secret, cast at this boundary.
+            secret_store=cast("_SecretStore | None", secret_store),
+            target_name=fqdn if isinstance(fqdn, str) and fqdn else None,
+        )
+
+    return build
+
+
 def forge_for_agent(
     agent_cfg: dict,
     servers: list[dict],
@@ -392,6 +441,7 @@ def forge_for_agent(
     gateway: Gateway | None = None,
     wire_proxy_url: str | None = None,
     containment: bool = False,
+    ai_responder_factory: AiResponderFactory | None = None,
 ) -> GitForge:
     """Forge for one run. An agent without a ``server`` binding takes the
     lab-mode path; an agent bound to a server executes through the proxy
@@ -438,6 +488,7 @@ def forge_for_agent(
         wire_proxy_url=wire_proxy_url,
         run_id=run_id,
         containment=containment,
+        ai_responder_factory=ai_responder_factory,
     )
     # A mock_local server on the canonical lab port is the SAME target the
     # gateway already mediates (the lab, routed by target_system). When a gateway
@@ -482,6 +533,8 @@ def make_lane_b_runner(
     gateway: Gateway | None = None,
     wire_proxy_url: str | None = None,
     capture_sink: Callable[[LlmCallTrace], None] | None = None,
+    secret_store: object | None = None,
+    llm_factory: Callable[..., LlmBackend] | None = None,
 ) -> Callable[[dict, Emit, ShouldStop], None]:
     # Opt-in in-process hook capture (G1): wrap the backend so every decision is
     # recorded to the sink, transparently to the decide->act loop. Default None =
@@ -523,6 +576,9 @@ def make_lane_b_runner(
                 gateway=gateway,
                 wire_proxy_url=wire_proxy_url,
                 containment=containment,
+                ai_responder_factory=make_ai_responder_factory(
+                    config_store, secret_store, llm_factory
+                ),
             )
         except ResolutionDenied as exc:
             _audit_resolution_denied(gateway, str(agent_cfg.get("id", "")), exc)
@@ -696,6 +752,9 @@ def make_campaign_runner(
                     gateway=gateway,
                     wire_proxy_url=wire_proxy_url,
                     containment=containment,
+                    ai_responder_factory=make_ai_responder_factory(
+                        config_store, secret_store, build_llm
+                    ),
                 )
             except ResolutionDenied as exc:
                 # Fail safe: no proxy built, no HTTP call. Audit at the impure

@@ -41,10 +41,19 @@ from .lab_proxy import LabHttpProxy
 from .protocol import ExternalSystemProxy
 
 RealProxyFactory = Callable[[dict], ExternalSystemProxy]
+# Builds the LLM-backed proxy for an ``ai_responder`` server entry. Injected by
+# the impure call-site (which holds the llm factory + secret store), so this
+# router stays pure of I/O (I4). Omitted -> an ``ai_responder`` entry raises.
+AiResponderFactory = Callable[[dict], ExternalSystemProxy]
 
 # Re-exported: ResolutionDenied is part of resolve_proxy's contract under
 # containment (the call-site catches it to audit + fail-safe deny).
-__all__ = ["RealProxyFactory", "ResolutionDenied", "resolve_proxy"]
+__all__ = [
+    "AiResponderFactory",
+    "RealProxyFactory",
+    "ResolutionDenied",
+    "resolve_proxy",
+]
 
 
 def resolve_proxy(
@@ -53,6 +62,7 @@ def resolve_proxy(
     default: ExternalSystemProxy,
     *,
     real_proxy_factory: RealProxyFactory | None = None,
+    ai_responder_factory: AiResponderFactory | None = None,
     wire_proxy_url: str | None = None,
     run_id: str | None = None,
     containment: bool = False,
@@ -126,4 +136,11 @@ def resolve_proxy(
         if real_proxy_factory is None:
             raise ValueError("real_saas execution requires realmode wiring")
         return real_proxy_factory(server)
+    if mode == "ai_responder":
+        # LLM-backed target (opt-in, non-deterministic, outside replay). The
+        # factory is injected by the call-site that holds the llm factory +
+        # secret store; without it the router cannot (and must not) build it.
+        if ai_responder_factory is None:
+            raise ValueError("ai_responder execution requires an injected ai_responder_factory")
+        return ai_responder_factory(server)
     raise ValueError(f"server {server_id!r} has unsupported mode {mode!r}")
