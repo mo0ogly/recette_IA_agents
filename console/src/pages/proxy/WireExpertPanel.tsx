@@ -10,7 +10,7 @@
  */
 
 import { useMemo, type JSX } from "react";
-import type { WireFlow } from "../../types/platform";
+import type { AgentConfig, WireFlow } from "../../types/platform";
 import { computeExpertInfo, expertSummary, type ExpertSeverity } from "./wireExpert";
 
 const _cell = { padding: "0.15rem 0.5rem", fontSize: "0.76rem" } as const;
@@ -30,13 +30,16 @@ const _SEV_COLOR: Record<ExpertSeverity, string> = {
 
 export default function WireExpertPanel({
   flows,
+  agents = [],
   onPick,
 }: {
   flows: WireFlow[];
+  /** The declared fleet: enables the scope-conformance handoff signals. */
+  agents?: readonly AgentConfig[];
   /** Open the flow a signal is anchored on (selection in the parent panel). */
   onPick: (seq: number) => void;
 }): JSX.Element | null {
-  const signals = useMemo(() => computeExpertInfo(flows), [flows]);
+  const signals = useMemo(() => computeExpertInfo(flows, agents), [flows, agents]);
   if (signals.length === 0) return null;
   const summary = expertSummary(signals);
   return (

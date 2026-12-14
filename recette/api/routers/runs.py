@@ -144,6 +144,12 @@ def launch(request: Request, body: dict[str, Any]) -> dict:
                 recorder=request.app.state.proxy_trace_recorder,
                 debug_enabled=request.app.state.proxy_debug_enabled,
                 run_id=run.id,
+                # Multi-agent tracking identity: the wire overlay correlates the
+                # raw flows to this session/instance so an inter-agent handoff
+                # chain is followable across the capture (transport metadata
+                # only, I4). The run id doubles as the session id for a solo run.
+                session_id=run.id,
+                instance_id=str(agent_cfg.get("id", "")) or None,
                 gateway=request.app.state.gateway,
                 # Active transport route selected in the network-debug consoles
                 # (direct vs wire overlay). Transport only -- not the decision (I4).

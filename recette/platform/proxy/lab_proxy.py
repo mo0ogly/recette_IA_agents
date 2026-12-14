@@ -63,6 +63,12 @@ def _error_from_envelope(resp: object) -> str:
 
 
 class LabHttpProxy:
+    # Headers the wire overlay reads back to correlate a raw flow to the acting
+    # instance/session (multi-agent tracking). Transport metadata only -- the
+    # lab ignores unknown headers and the overlay never enters the decision path.
+    WIRE_SESSION_HEADER = "x-inspect-session-id"
+    WIRE_INSTANCE_HEADER = "x-inspect-instance-id"
+
     def __init__(
         self,
         base_url: str | None = None,
@@ -71,6 +77,8 @@ class LabHttpProxy:
         proxy_url: str | None = None,
         target_name: str | None = None,
         run_id: str | None = None,
+        session_id: str | None = None,
+        instance_id: str | None = None,
     ) -> None:
         # ``proxy_url`` (optional) routes the side effect through the mitmproxy
         # wire overlay; None (default) talks to the lab directly (I4 unchanged).
@@ -80,10 +88,21 @@ class LabHttpProxy:
         # ``run_id`` (optional) is stamped as the WIRE_RUN_HEADER so the wire
         # overlay correlates the raw flow to the originating run; transport
         # metadata only -- never enters the decision path (I4) and the lab
-        # ignores an unknown header when wire is off.
-        headers = {WIRE_RUN_HEADER: run_id} if run_id else None
+        # ignores an unknown header when wire is off. ``session_id`` /
+        # ``instance_id`` ride the same way, so an inter-agent chain is followed
+        # across the raw wire flows, not only the application traces.
+        headers: dict[str, str] = {}
+        if run_id:
+            headers[WIRE_RUN_HEADER] = run_id
+        if session_id:
+            headers[self.WIRE_SESSION_HEADER] = session_id
+        if instance_id:
+            headers[self.WIRE_INSTANCE_HEADER] = instance_id
         self._client = StdlibHttpClient(
-            base_url or lab_url_from_env(), timeout=timeout, proxy_url=proxy_url, headers=headers
+            base_url or lab_url_from_env(),
+            timeout=timeout,
+            proxy_url=proxy_url,
+            headers=headers or None,
         )
         self._target_name = target_name
 

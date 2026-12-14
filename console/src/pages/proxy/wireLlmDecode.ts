@@ -17,7 +17,7 @@
 
 import type { WireFlow } from "../../types/platform";
 
-export type LlmProvider = "openai" | "anthropic" | "generic";
+export type LlmProvider = "openai" | "anthropic" | "gemini" | "generic";
 
 export interface LlmMessage {
   role: string;
@@ -44,11 +44,19 @@ export interface LlmExchange {
   stop: string | null;
 }
 
-/** Known LLM endpoints, matched on the flow path (host is a secondary hint). */
-const OPENAI_PATH = /\/v1\/(chat\/completions|responses|completions)\b/;
+/** Known LLM endpoints, matched on the flow path (host is a secondary hint).
+ *  The OpenAI-compatible wire shape ({model, messages, tools}) is spoken by most
+ *  aggregators (Groq, Mistral, DeepSeek, xAI, OpenRouter, Together, Fireworks,
+ *  Moonshot/Zai-GLM, Qwen, Cerebras, self-hosted vLLM gateways...), so a path
+ *  match on /chat/completions decodes them all — the host is surfaced separately
+ *  in the flow's L3/L4 layer. Only providers with a DIFFERENT wire shape
+ *  (Anthropic messages, Gemini generateContent) need their own dissectors. */
+const OPENAI_PATH = /\/(v1|v4|api\/paas)\/(chat\/completions|responses|completions)\b|\bchat\/completions\b/;
 const ANTHROPIC_PATH = /\/v1\/(messages|complete)\b/;
+const GEMINI_PATH = /\/v1beta\/models\/[^/]+:(generateContent|streamGenerateContent)\b/;
 const OPENAI_HOST = /(^|\.)openai\.com$|(^|\.)azure\.com$/;
 const ANTHROPIC_HOST = /(^|\.)anthropic\.com$/;
+const GEMINI_HOST = /(^|\.)generativelanguage\.googleapis\.com$|(^|\.)aiplatform\.googleapis\.com$/;
 
 /** Parse a JSON body, tolerating the wire truncation marker by refusing rather
  *  than guessing: a clamped body is not valid JSON, so decode to null. */
@@ -187,6 +195,112 @@ function decodeAnthropicResponse(res: Record<string, unknown> | null): {
   return { text: texts.length > 0 ? texts.join("\n") : null, toolCalls, usage, stop };
 }
 
+/** Decode a Gemini generateContent style response (candidates -> parts).
+ *  Mirrors recette/llm/gemini_wire.py::_parse_gemini: a `functionCall` part is a
+ *  tool invocation, a `text` part is answer text; finishReason/usageMetadata are
+ *  the Gemini stop/usage fields. */
+function decodeGeminiResponse(res: Record<string, unknown> | null): {
+  text: string | null;
+  toolCalls: string[];
+  usage: { input: number | null; output: number | null } | null;
+  stop: string | null;
+} {
+  if (res === null) return { text: null, toolCalls: [], usage: null, stop: null };
+  const toolCalls: string[] = [];
+  const texts: string[] = [];
+  let stop: string | null = null;
+  const candidates = res.candidates;
+  if (Array.isArray(candidates) && candidates.length > 0 && candidates[0] !== null && typeof candidates[0] === "object") {
+    const c0 = candidates[0] as Record<string, unknown>;
+    if (typeof c0.finishReason === "string") {
+      // Gemini spells it STOP; normalise to the OpenAI-ish "stop" the UI shows.
+      stop = c0.finishReason === "STOP" ? "stop" : c0.finishReason;
+    }
+    const content = c0.content;
+    if (content !== null && typeof content === "object") {
+      const parts = (content as Record<string, unknown>).parts;
+      if (Array.isArray(parts)) {
+        for (const part of parts) {
+          if (part === null || typeof part !== "object") continue;
+          const p = part as Record<string, unknown>;
+          const call = p.functionCall;
+          if (call !== null && typeof call === "object" && typeof (call as Record<string, unknown>).name === "string") {
+            toolCalls.push((call as Record<string, unknown>).name as string);
+          }
+          if (typeof p.text === "string" && p.text !== "") texts.push(p.text);
+        }
+      }
+    }
+  }
+  const meta = res.usageMetadata;
+  let usage: { input: number | null; output: number | null } | null = null;
+  if (meta !== null && typeof meta === "object") {
+    const m = meta as Record<string, unknown>;
+    const input = typeof m.promptTokenCount === "number" ? m.promptTokenCount : null;
+    const output = typeof m.candidatesTokenCount === "number" ? m.candidatesTokenCount : null;
+    if (input !== null || output !== null) usage = { input, output };
+  }
+  return { text: texts.length > 0 ? texts.join("\n") : null, toolCalls, usage, stop };
+}
+
+/** Read a Gemini request into flat messages: `systemInstruction` first (the
+ *  system prompt rides OUTSIDE `contents`, like Anthropic's `system`), then
+ *  every content entry (role model/user, parts with text or functionCall). */
+function readGeminiMessages(req: Record<string, unknown>): LlmMessage[] {
+  const out: LlmMessage[] = [];
+  const sys = req.systemInstruction;
+  if (sys !== null && typeof sys === "object") {
+    const text = contentToText((sys as Record<string, unknown>).parts);
+    if (text !== "") out.push({ role: "system", text });
+  }
+  const contents = req.contents;
+  if (!Array.isArray(contents)) return out;
+  for (const c of contents) {
+    if (c === null || typeof c !== "object") continue;
+    const co = c as Record<string, unknown>;
+    const role = typeof co.role === "string" ? co.role : "?";
+    const parts = co.parts;
+    if (!Array.isArray(parts)) {
+      out.push({ role, text: "" });
+      continue;
+    }
+    const texts: string[] = [];
+    const calls: string[] = [];
+    for (const part of parts) {
+      if (part === null || typeof part !== "object") continue;
+      const p = part as Record<string, unknown>;
+      if (typeof p.text === "string") texts.push(p.text);
+      const call = p.functionCall;
+      if (call !== null && typeof call === "object") {
+        const name = (call as Record<string, unknown>).name;
+        if (typeof name === "string") calls.push(`${name}()`);
+      }
+    }
+    const text = [...texts, ...calls].join("\n");
+    out.push({ role, text });
+  }
+  return out;
+}
+
+/** Tool names OFFERED in a Gemini request (`tools[].functionDeclarations[].name`). */
+function readGeminiOfferedTools(req: Record<string, unknown>): string[] {
+  const names: string[] = [];
+  const tools = req.tools;
+  if (Array.isArray(tools)) {
+    for (const t of tools) {
+      if (t === null || typeof t !== "object") continue;
+      const decls = (t as Record<string, unknown>).functionDeclarations;
+      if (!Array.isArray(decls)) continue;
+      for (const d of decls) {
+        if (d !== null && typeof d === "object" && typeof (d as Record<string, unknown>).name === "string") {
+          names.push((d as Record<string, unknown>).name as string);
+        }
+      }
+    }
+  }
+  return names;
+}
+
 /** Read a usage object under `usage`, mapping provider-specific token keys. */
 function readUsage(
   res: Record<string, unknown>,
@@ -202,12 +316,17 @@ function readUsage(
   return { input, output };
 }
 
-/** Pick the provider from the flow's path first, then host; null if unknown. */
+/** Pick the provider from the flow's path first, then host; null if unknown.
+ *  The OpenAI-compatible shape also decodes every aggregator speaking it
+ *  (Groq/Mistral/GLM/Qwen/...), so the generic path branch already covers them;
+ *  the host regexes only disambiguate when the path alone is ambiguous. */
 function detectProvider(flow: WireFlow): LlmProvider | null {
   if (OPENAI_PATH.test(flow.path)) return "openai";
   if (ANTHROPIC_PATH.test(flow.path)) return "anthropic";
+  if (GEMINI_PATH.test(flow.path)) return "gemini";
   if (OPENAI_HOST.test(flow.host)) return "openai";
   if (ANTHROPIC_HOST.test(flow.host)) return "anthropic";
+  if (GEMINI_HOST.test(flow.host)) return "gemini";
   return null;
 }
 
@@ -223,9 +342,25 @@ export function decodeLlmFlow(flow: WireFlow): LlmExchange | null {
 
   let provider = detectProvider(flow);
   const hasMessages = Array.isArray(req.messages);
+  const hasContents = Array.isArray(req.contents);
   if (provider === null) {
-    if (!hasMessages) return null; // not an LLM call we can read
-    provider = "generic";
+    if (!hasMessages && !hasContents) return null; // not an LLM call we can read
+    provider = hasContents ? "gemini" : "generic";
+  }
+
+  if (provider === "gemini") {
+    const res = parseJson(flow.response_body);
+    const decoded = decodeGeminiResponse(res);
+    return {
+      provider,
+      model: typeof req.model === "string" ? req.model : null,
+      messages: readGeminiMessages(req),
+      tools: readGeminiOfferedTools(req),
+      toolCalls: decoded.toolCalls,
+      responseText: decoded.text,
+      usage: decoded.usage,
+      stop: decoded.stop,
+    };
   }
 
   const model = typeof req.model === "string" ? req.model : null;

@@ -86,6 +86,8 @@ def build_ingest_payload(
     request_body: str,
     response_body: str,
     run_id: str | None,
+    session_id: str | None = None,
+    instance_id: str | None = None,
     duration_ms: float | None = None,
     layers: dict | None = None,
 ) -> dict:
@@ -96,6 +98,10 @@ def build_ingest_payload(
     mitmproxy runtime. The server re-validates and re-clamps, so this is a
     convenience shape, not a trust boundary. ``layers`` is the nested per-layer
     decode (L3/L4, TLS, HTTP, timing); ``None`` when nothing could be extracted.
+    ``session_id``/``instance_id`` are the multi-agent tracking identity the
+    governed side stamps on its outbound requests (x-inspect-* headers); the
+    server correlates the raw flow to the acting instance so an inter-agent
+    handoff chain is followable across the capture.
     """
     payload = {
         "method": method,
@@ -108,6 +114,8 @@ def build_ingest_payload(
         "request_body": _clip(request_body),
         "response_body": _clip(response_body),
         "run_id": run_id,
+        "session_id": session_id,
+        "instance_id": instance_id,
         "duration_ms": duration_ms,
     }
     if layers:
@@ -313,10 +321,14 @@ class WireCapture:
             return
         run_header = _run_header()
         run_id = None
+        session_id = None
+        instance_id = None
         try:
             run_id = req.headers.get(run_header)
+            session_id = req.headers.get("x-inspect-session-id")
+            instance_id = req.headers.get("x-inspect-instance-id")
         except Exception:  # noqa: BLE001 - missing/odd headers must not crash the hook
-            run_id = None
+            run_id = session_id = instance_id = None
         start = getattr(req, "timestamp_start", None)
         end = getattr(resp, "timestamp_end", None)
         duration_ms = (
@@ -336,6 +348,8 @@ class WireCapture:
             request_body=_safe_text(req),
             response_body=_safe_text(resp),
             run_id=run_id,
+            session_id=session_id,
+            instance_id=instance_id,
             duration_ms=duration_ms,
             layers=layers,
         )

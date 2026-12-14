@@ -73,4 +73,36 @@ describe("computeWireStats", () => {
       instance: "a", model: "gpt-4o-mini", flows: 2, input: 150, output: 30,
     });
   });
+
+  it("llm-provider hierarchy rolls OpenAI-compatible aggregators under one dialect", () => {
+    const flows = [
+      flow({ seq: 1, host: "api.openai.com", request_body: JSON.stringify({ model: "gpt-4o", messages: [{ role: "user", content: "x" }] }), response_body: JSON.stringify({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }) }),
+      flow({ seq: 2, host: "api.z.ai", path: "/api/paas/v4/chat/completions", request_body: JSON.stringify({ model: "glm-4.6", messages: [{ role: "user", content: "x" }] }), response_body: JSON.stringify({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }) }),
+      flow({ seq: 3, host: "generativelanguage.googleapis.com", path: "/v1beta/models/gemini-2.0-flash:generateContent", request_body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "x" }] }] }), response_body: JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: "ok" }] } }] }) }),
+    ];
+    const s = computeWireStats(flows);
+    const openai = s.llmProviders.find((p) => p.provider === "openai");
+    const gemini = s.llmProviders.find((p) => p.provider === "gemini");
+    // openai dialect: 2 flows (openai.com + the GLM aggregator), models listed.
+    expect(openai?.flows).toBe(2);
+    expect(openai?.models).toEqual(["glm-4.6", "gpt-4o"]);
+    expect(gemini?.flows).toBe(1);
+  });
+
+  it("inter-agent footprint appears only when the capture carries one", () => {
+    const plain = computeWireStats([
+      flow({ seq: 1, request_body: JSON.stringify({ q: 1 }) }),
+    ]);
+    expect(plain.handoffs).toBeNull();
+    const mixed = computeWireStats([
+      flow({ seq: 1, request_body: JSON.stringify({ action_type: "handoff", from_agent: "a", to_agent: "b" }), response_body: JSON.stringify({ status: "transferred", transfer_id: "ho_1" }) }),
+      flow({ seq: 2, status_code: 422, ok: false, request_body: JSON.stringify({ action_type: "invoke_tool", tool: "t" }), response_body: JSON.stringify({ detail: "nope" }) }),
+    ]);
+    expect(mixed.handoffs).toEqual({
+      handoffs: 1,
+      invokes: 1,
+      refused: 1,
+      agents: ["a", "b", "t"],
+    });
+  });
 });

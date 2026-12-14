@@ -5,7 +5,11 @@
 recette et un corpus ground-truth (R23). Aucune génération de contenu offensif : l'outil
 LIT et EXPLIQUE des échanges déjà capturés (legibility-first, I1). C'est un analyseur de
 protocole, pas un générateur d'attaque.
-**Statut** : PLAN (à valider)
+**Statut** : LIVRÉ (phases 1-9) + extension inter-agents (L9). Voir le
+runbook `docs/runbooks/observe-agent-exchanges.md` § 6 pour l'usage. Le
+dissecteur inter-agents (handoffs MAF / MCP invoke_tool, chaine A->B->C,
+signaux de conformité `handoff_refused`/`unscoped_handoff`, hiérarchie de
+dialectes LLM openai/anthropic/gemini) est livré au-delà du plan initial.
 
 ## Objectif
 

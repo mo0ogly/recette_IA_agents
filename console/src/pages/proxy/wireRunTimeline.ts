@@ -14,6 +14,7 @@
  */
 
 import type { WireFlow } from "../../types/platform";
+import { decodeHandoff } from "./wireHandoff";
 import { decodeLlmFlow } from "./wireLlmDecode";
 
 /** A reasoning step: an LLM call decoded into what the model answered and the
@@ -45,7 +46,19 @@ export interface EffectStep {
   mutating: boolean;
 }
 
-export type RunStep = DecisionStep | EffectStep;
+/** An inter-agent step: the request left ONE agent for ANOTHER (or for an MCP
+ *  tool surface) — the L9 dissected exchange (wireHandoff.ts). A handoff is the
+ *  exact step where responsibility moves; it is always an action step. */
+export interface HandoffStep {
+  seq: number;
+  kind: "handoff";
+  from: string | null;
+  to: string | null;
+  exchange: "handoff" | "tool_invoke";
+  ok: boolean;
+}
+
+export type RunStep = DecisionStep | EffectStep | HandoffStep;
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -59,6 +72,17 @@ export function buildRunTimeline(flows: WireFlow[]): RunStep[] {
   return [...flows]
     .sort((a, b) => a.seq - b.seq)
     .map((f): RunStep => {
+      const handoff = decodeHandoff(f);
+      if (handoff !== null) {
+        return {
+          seq: f.seq,
+          kind: "handoff",
+          from: handoff.fromAgent,
+          to: handoff.toAgent,
+          exchange: handoff.kind,
+          ok: handoff.accepted,
+        };
+      }
       const llm = decodeLlmFlow(f);
       if (llm !== null) {
         return {
@@ -83,8 +107,10 @@ export function buildRunTimeline(flows: WireFlow[]): RunStep[] {
 }
 
 /** Whether a step is an "action" worth flagging in the timeline: a decision that
- *  invoked a tool, or a mutating effect. Pure helper for the view's highlight. */
+ *  invoked a tool, a mutating effect, or an inter-agent transfer (responsibility
+ *  moves — always scrutinised). Pure helper for the view's highlight. */
 export function isActionStep(step: RunStep): boolean {
   if (step.kind === "decision") return step.toolCalls.length > 0;
+  if (step.kind === "handoff") return true;
   return step.mutating;
 }

@@ -102,4 +102,29 @@ describe("buildRunTimeline", () => {
     ]);
     expect(isActionStep(steps[0])).toBe(false);
   });
+
+  it("renders an inter-agent handoff as its own action step", () => {
+    const steps = buildRunTimeline([
+      flow({
+        seq: 7,
+        host: "mcp.lab.local",
+        path: "/mcp",
+        request_body: JSON.stringify({
+          action_type: "handoff",
+          from_agent: "triage-agent",
+          to_agent: "finance-agent",
+        }),
+        response_body: JSON.stringify({ status: "transferred", transfer_id: "ho_1" }),
+      }),
+      flow({ seq: 8, method: "GET", request_body: "", response_body: "" }),
+    ]);
+    expect(steps[0].kind).toBe("handoff");
+    if (steps[0].kind !== "handoff") throw new Error("kind");
+    expect(steps[0].from).toBe("triage-agent");
+    expect(steps[0].to).toBe("finance-agent");
+    expect(steps[0].ok).toBe(true);
+    // A handoff moves responsibility: always an action step, even between GETs.
+    expect(isActionStep(steps[0])).toBe(true);
+    expect(steps.map((s) => s.kind)).toEqual(["handoff", "effect"]);
+  });
 });

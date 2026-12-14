@@ -65,6 +65,8 @@ def resolve_proxy(
     ai_responder_factory: AiResponderFactory | None = None,
     wire_proxy_url: str | None = None,
     run_id: str | None = None,
+    session_id: str | None = None,
+    instance_id: str | None = None,
     containment: bool = False,
 ) -> ExternalSystemProxy:
     """Resolve the proxy for one agent run from the server registry.
@@ -81,6 +83,9 @@ def resolve_proxy(
     overlay CA, out of the phase-1 lab scope). ``run_id`` (optional) is forwarded
     to the lab-mode proxies so wire flows correlate to the originating run
     (transport metadata only, does not enter the decision path, I4).
+    ``session_id``/``instance_id`` (optional) ride the same way: the multi-agent
+    tracking identity, so an inter-agent handoff chain is followed across the RAW
+    wire flows too, not only the application traces.
 
     ``containment`` (Task 6) is the private-DNS CONTAINMENT gate. When True, an
     agent referencing a name NOT in the server allowlist is DENIED fail-safe:
@@ -123,6 +128,8 @@ def resolve_proxy(
             proxy_url=wire_proxy_url,
             target_name=target_name,
             run_id=run_id,
+            session_id=session_id,
+            instance_id=instance_id,
         )
     if mode == "declared_url":
         base_url = server.get("base_url")
@@ -130,7 +137,12 @@ def resolve_proxy(
             raise ValueError(f"server {server_id!r} (declared_url) requires a non-empty 'base_url'")
         # The declared server must implement the lab wire format (module docstring).
         return LabHttpProxy(
-            base_url, proxy_url=wire_proxy_url, target_name=target_name, run_id=run_id
+            base_url,
+            proxy_url=wire_proxy_url,
+            target_name=target_name,
+            run_id=run_id,
+            session_id=session_id,
+            instance_id=instance_id,
         )
     if mode == "real_saas":
         if real_proxy_factory is None:

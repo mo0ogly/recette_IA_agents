@@ -11,6 +11,7 @@
 
 import type { WireFlow } from "../../types/platform";
 import { instanceId, readLayers } from "./wireLayers";
+import { decodeHandoff } from "./wireHandoff";
 import { decodeLlmFlow } from "./wireLlmDecode";
 
 /** Share of flows that carry a given dissected layer. */
@@ -36,6 +37,24 @@ export interface TokenStat {
   output: number;
 }
 
+/** LLM wire-protocol footprint: which provider dialect crossed the wire, how
+ *  often, and how many of those calls failed — the "protocol hierarchy" of the
+ *  agents' model traffic (openai-shape aggregators roll up under `openai`). */
+export interface LlmProviderStat {
+  provider: string;
+  flows: number;
+  fails: number;
+  models: string[];
+}
+
+/** Inter-agent footprint: handoffs vs MCP tool invokes, accepted vs refused. */
+export interface HandoffStat {
+  handoffs: number;
+  invokes: number;
+  refused: number;
+  agents: string[];
+}
+
 export interface WireStats {
   totalFlows: number;
   fails: number;
@@ -43,6 +62,8 @@ export interface WireStats {
   endpoints: EndpointStat[];
   tokensByInstance: TokenStat[];
   tokensTotal: { input: number; output: number };
+  llmProviders: LlmProviderStat[];
+  handoffs: HandoffStat | null;
 }
 
 const _EMPTY: WireStats = {
@@ -52,6 +73,8 @@ const _EMPTY: WireStats = {
   endpoints: [],
   tokensByInstance: [],
   tokensTotal: { input: 0, output: 0 },
+  llmProviders: [],
+  handoffs: null,
 };
 
 function _protocols(flows: WireFlow[]): ProtocolStat[] {
@@ -117,6 +140,46 @@ function _tokens(flows: WireFlow[]): { rows: TokenStat[]; total: { input: number
   return { rows, total: { input: ti, output: to } };
 }
 
+/** Provider-dialect hierarchy over the LLM calls (l8 present). The dissecteur
+ *  normalises every OpenAI-compatible aggregator to "openai", so the hierarchy
+ *  reads by WIRE SHAPE first; the per-provider models make the vendors legible. */
+function _llmProviders(flows: WireFlow[]): LlmProviderStat[] {
+  const by = new Map<string, { flows: number; fails: number; models: Set<string> }>();
+  for (const flow of flows) {
+    const l8 = decodeLlmFlow(flow);
+    if (l8 === null) continue;
+    const cur = by.get(l8.provider) ?? { flows: 0, fails: 0, models: new Set<string>() };
+    cur.flows += 1;
+    if (!flow.ok) cur.fails += 1;
+    if (l8.model !== null) cur.models.add(l8.model);
+    by.set(l8.provider, cur);
+  }
+  return [...by.entries()]
+    .map(([provider, v]) => ({
+      provider,
+      flows: v.flows,
+      fails: v.fails,
+      models: [...v.models].sort(),
+    }))
+    .sort((a, b) => b.flows - a.flows || a.provider.localeCompare(b.provider));
+}
+
+/** Inter-agent footprint (null when the capture carries no inter-agent flow). */
+function _handoffs(flows: WireFlow[]): HandoffStat | null {
+  const stat: HandoffStat = { handoffs: 0, invokes: 0, refused: 0, agents: [] };
+  for (const flow of flows) {
+    const h = decodeHandoff(flow);
+    if (h === null) continue;
+    if (h.kind === "handoff") stat.handoffs += 1;
+    else stat.invokes += 1;
+    if (!h.accepted) stat.refused += 1;
+    for (const who of [h.fromAgent, h.toAgent]) {
+      if (who !== null && !stat.agents.includes(who)) stat.agents.push(who);
+    }
+  }
+  return stat.handoffs + stat.invokes > 0 ? { ...stat, agents: stat.agents.sort() } : null;
+}
+
 /** Aggregate statistics over the given flows (pure, deterministic). */
 export function computeWireStats(flows: WireFlow[]): WireStats {
   if (flows.length === 0) return _EMPTY;
@@ -128,5 +191,7 @@ export function computeWireStats(flows: WireFlow[]): WireStats {
     endpoints: _endpoints(flows),
     tokensByInstance: rows,
     tokensTotal: total,
+    llmProviders: _llmProviders(flows),
+    handoffs: _handoffs(flows),
   };
 }

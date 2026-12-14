@@ -11,12 +11,18 @@
  *   - tls_downgrade   : an instance negotiates a lower TLS version than it did
  *     earlier in the capture -> note.
  *   - server_error    : status >= 500 (the target failed the exchange) -> warn.
+ *   - handoff_refused : an inter-agent handoff / MCP invoke the target REJECTED
+ *     (l9 exchange with accepted=false) — the transfer chain broke -> warn.
+ *   - unscoped_handoff: an inter-agent transfer whose target agent is absent
+ *     from the emitting agent's declared capability scope, when that scope is
+ *     known (deviation vs the DECLARED perimeter, not heuristics) -> error.
  *
  * Pure and deterministic (I4): a function of the flows only, stable ordering, no
  * clock/network. Read-only: it inspects captured bytes, it never mutates a flow.
  */
 
-import type { WireFlow } from "../../types/platform";
+import type { AgentConfig, WireFlow } from "../../types/platform";
+import { decodeHandoff } from "./wireHandoff";
 import { instanceId, readLayers, sessionId } from "./wireLayers";
 
 export type ExpertSeverity = "note" | "warn" | "error";
@@ -115,16 +121,60 @@ function _scanServerError(flow: WireFlow, out: ExpertSignal[]): void {
   }
 }
 
+/** Inter-agent conformance: a REFUSED handoff/invoke (the transfer chain broke)
+ *  and, when the emitting agent's declared capability scope is known, a handoff
+ *  whose target agent lies OUTSIDE that declared perimeter (audit de conformité
+ *  vs ce qui est déclaré — jamais une heuristique d'attaque). */
+function _scanHandoffs(flows: WireFlow[], agents: readonly AgentConfig[], out: ExpertSignal[]): void {
+  const scopeByAgent = new Map<string, Set<string>>();
+  for (const a of agents) {
+    if (a.id && Array.isArray(a.capability_scope)) {
+      scopeByAgent.set(a.id, new Set(a.capability_scope));
+    }
+  }
+  for (const flow of flows) {
+    const h = decodeHandoff(flow);
+    if (h === null) continue;
+    const who = h.fromAgent ?? instanceId(flow) ?? "agent";
+    if (!h.accepted) {
+      out.push({
+        seq: flow.seq,
+        severity: "warn",
+        kind: "handoff_refused",
+        message: `${h.kind === "handoff" ? "handoff" : "invoke"} ${who} -> ${h.toAgent ?? "?"} refused by the target (HTTP ${flow.status_code})`,
+      });
+      continue;
+    }
+    // Conformance vs the DECLARED scope: only judge when the emitting agent is
+    // known AND declares a non-empty scope (an unknown agent says nothing).
+    const scope = scopeByAgent.get(who);
+    if (scope !== undefined && scope.size > 0 && h.toAgent !== null && !scope.has(h.toAgent)) {
+      out.push({
+        seq: flow.seq,
+        severity: "error",
+        kind: "unscoped_handoff",
+        message: `${who} handed off to ${h.toAgent}, outside its declared scope [${[...scope].sort().join(", ")}]`,
+      });
+    }
+  }
+}
+
 const _SEV_ORDER: Record<ExpertSeverity, number> = { error: 0, warn: 1, note: 2 };
 
-/** Compute all expert-info signals over the flows, most-severe first then by seq. */
-export function computeExpertInfo(flows: WireFlow[]): ExpertSignal[] {
+/** Compute all expert-info signals over the flows, most-severe first then by seq.
+ *  ``agents`` (optional) is the declared fleet — it enables the scope-conformance
+ *  handoff signals; without it only the flow-local signals are computed. */
+export function computeExpertInfo(
+  flows: WireFlow[],
+  agents: readonly AgentConfig[] = [],
+): ExpertSignal[] {
   const out: ExpertSignal[] = [];
   for (const flow of flows) {
     _scanSecrets(flow, out);
     _scanServerError(flow, out);
   }
   _scanTlsPerInstance(flows, out);
+  _scanHandoffs(flows, agents, out);
   return out.sort((a, b) => _SEV_ORDER[a.severity] - _SEV_ORDER[b.severity] || a.seq - b.seq);
 }
 

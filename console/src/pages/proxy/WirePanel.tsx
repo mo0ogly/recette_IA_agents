@@ -24,11 +24,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { clearWireFlows, controlWireOverlay, wireStreamUrl } from "../../api/client";
+import { clearWireFlows, controlWireOverlay, listAgents, wireStreamUrl } from "../../api/client";
 import { getWireFlowsDeltaTracked } from "./wireDeltaClient";
 import ProxySelector from "../../components/ProxySelector";
 import { VirtualList } from "../../components/VirtualList";
-import type { WireFlow } from "../../types/platform";
+import type { AgentConfig, WireFlow } from "../../types/platform";
 import WireLayersView from "./WireLayersView";
 import type { SourcePanelProps } from "./proxyMenu";
 import { wireFlowToCurl } from "./curl";
@@ -49,6 +49,7 @@ import { useDeltaFeed, type DeltaEnvelope } from "./useDeltaFeed";
 import WireFilterBar from "./WireFilterBar";
 import InstanceSessionSummary from "./InstanceSessionSummary";
 import WireExpertPanel from "./WireExpertPanel";
+import WireChainPanel from "./WireChainPanel";
 import WireInstancesPanel from "./WireInstancesPanel";
 import WireStatsPanel from "./WireStatsPanel";
 import { compileWireFilter } from "./wireFilter";
@@ -210,6 +211,25 @@ export default function WirePanel({ onStatus, paused }: SourcePanelProps): JSX.E
     },
   );
   const items = imported !== null ? imported.flows : liveItems;
+
+  // Declared fleet (display-only): feeds the expert-info scope-conformance
+  // signals (an inter-agent handoff judged against the agent's DECLARED
+  // capability scope). A failure degrades to no fleet -> flow-local signals
+  // only; the wire view never depends on the agent store being reachable.
+  const [fleet, setFleet] = useState<AgentConfig[]>([]);
+  useEffect(() => {
+    let alive = true;
+    listAgents()
+      .then((agents: AgentConfig[]) => {
+        if (alive) setFleet(agents);
+      })
+      .catch(() => {
+        /* degrade: scope signals stay off */
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // LIVE capture: the SSE stream is a data-light wake-up channel — each
   // `cursor` event triggers an immediate delta refresh (the poll remains the
@@ -598,7 +618,12 @@ export default function WirePanel({ onStatus, paused }: SourcePanelProps): JSX.E
 
       {/* Expert info (defensive conformance signals): each signal opens the
           flow it is anchored on, like Wireshark's expert dialog. */}
-      <WireExpertPanel flows={visible} onPick={setSelectedSeq} />
+      <WireExpertPanel flows={visible} agents={fleet} onPick={setSelectedSeq} />
+
+      {/* Inter-agent chain: the multi-agent follow-stream over the L9 dissected
+          flows — who handed off to whom, the receiving agent's tool work, and
+          any broken link. Hidden when the capture has no inter-agent flow. */}
+      <WireChainPanel flows={visible} onPick={setSelectedSeq} />
 
       {/* Flows can arrive via the transport-route registry even when
           INSPECT_IA_AGENTS_WIRE_PROXY is unset (enabled=false); yield the
@@ -665,6 +690,16 @@ export default function WirePanel({ onStatus, paused }: SourcePanelProps): JSX.E
                           decide: {s.toolCalls.join(", ")}
                         </span>
                       )}
+                    </span>
+                  ) : s.kind === "handoff" ? (
+                    <span className="proxy-wire-step-body">
+                      <span className="proxy-wire-step-tag">
+                        {s.exchange === "handoff" ? "transfert" : "outil MCP"}
+                      </span>
+                      <span className="proxy-wire-step-text">
+                        {s.from ?? "?"} {"->"} {s.to ?? "?"}
+                        {s.ok ? "" : " — REFUSE"}
+                      </span>
                     </span>
                   ) : (
                     <span className="proxy-wire-step-body">

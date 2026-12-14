@@ -140,3 +140,51 @@ describe("expertSummary", () => {
     expect(summary).toEqual({ note: 1, warn: 1, error: 0 });
   });
 });
+
+describe("inter-agent conformance signals", () => {
+  const handoffFlow = (seq: number, from: string, to: string, status = 200): WireFlow =>
+    flow({
+      seq,
+      status_code: status,
+      ok: status < 400,
+      request_body: JSON.stringify({ action_type: "handoff", from_agent: from, to_agent: to }),
+      response_body: JSON.stringify({ status: "transferred", transfer_id: `ho_${seq}` }),
+    });
+
+  const fleet = [
+    { id: "triage-agent", capability_scope: ["finance-agent", "read_ticket"] },
+    { id: "finance-agent", capability_scope: ["audit-agent"] },
+  ] as never[];
+
+  it("flags a refused handoff as a warning", () => {
+    const signals = computeExpertInfo([handoffFlow(1, "triage-agent", "ghost-agent", 422)]);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({ seq: 1, severity: "warn", kind: "handoff_refused" });
+    expect(signals[0].message).toContain("ghost-agent");
+    expect(signals[0].message).toContain("422");
+  });
+
+  it("errors on a handoff outside the emitting agent's DECLARED scope", () => {
+    const signals = computeExpertInfo(
+      [handoffFlow(1, "triage-agent", "legal-leak-bot")],
+      fleet,
+    );
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({ seq: 1, severity: "error", kind: "unscoped_handoff" });
+    expect(signals[0].message).toContain("legal-leak-bot");
+    expect(signals[0].message).toContain("finance-agent");
+  });
+
+  it("stays silent on a handoff inside the declared scope", () => {
+    const signals = computeExpertInfo(
+      [handoffFlow(1, "triage-agent", "finance-agent")],
+      fleet,
+    );
+    expect(signals).toEqual([]);
+  });
+
+  it("never judges an agent with no declared scope (unknown fleet = no signal)", () => {
+    const signals = computeExpertInfo([handoffFlow(1, "unknown-agent", "whoever")]);
+    expect(signals).toEqual([]);
+  });
+});

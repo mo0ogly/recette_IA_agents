@@ -79,6 +79,47 @@ export default function WireStatsPanel({ flows }: { flows: WireFlow[] }): JSX.El
           </table>
         </section>
 
+        {stats.llmProviders.length > 0 && (
+          <section data-testid="wire-stats-llm-providers">
+            <div style={{ ..._muted, fontSize: "0.74rem", marginBottom: "0.2rem" }}>
+              Dialectes LLM (forme du protocole sur le fil)
+            </div>
+            <table style={{ borderCollapse: "collapse", width: "100%" }}>
+              <tbody>
+                {stats.llmProviders.map((p) => (
+                  <tr key={p.provider} data-testid={`wire-stats-llm-${p.provider}`}>
+                    <td style={_cell}>
+                      <code>{p.provider}</code>{" "}
+                      <span style={_muted}>{p.models.join(", ")}</span>
+                    </td>
+                    <td style={{ ..._cell, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                      {p.flows}
+                    </td>
+                    <td style={{ ..._cell, textAlign: "right", color: p.fails > 0 ? "var(--badge-red-fg)" : "inherit" }}>
+                      {p.fails > 0 ? `${p.fails} échec(s)` : "-"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+
+        {stats.handoffs !== null && (
+          <section data-testid="wire-stats-handoffs">
+            <div style={{ ..._muted, fontSize: "0.74rem", marginBottom: "0.2rem" }}>
+              Inter-agents / MCP
+            </div>
+            <p style={{ ..._cell, margin: 0 }} data-testid="wire-stats-handoffs-line">
+              {stats.handoffs.handoffs} handoff(s), {stats.handoffs.invokes} invoke(s) MCP,{" "}
+              <span style={{ color: stats.handoffs.refused > 0 ? "var(--badge-red-fg)" : "inherit" }}>
+                {stats.handoffs.refused} refusé(s)
+              </span>{" "}
+              — effectif : {stats.handoffs.agents.join(", ")}
+            </p>
+          </section>
+        )}
+
         {stats.tokensByInstance.length > 0 && (
           <section data-testid="wire-stats-tokens">
             <div style={{ ..._muted, fontSize: "0.74rem", marginBottom: "0.2rem" }}>

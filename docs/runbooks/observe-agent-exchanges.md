@@ -123,3 +123,89 @@ surligne les actions (tool décidé / appel mutant).
 - La capture wire ne voit que le trafic **routé par le proxy** ; sous Docker,
   router le trafic par l'overlay demande en plus `INSPECT_IA_AGENTS_WIRE_PROXY`
   + une topologie réseau adaptée (voir `docker-compose.yml`, service `wire-proxy`).
+
+## 6. Analyser en profondeur : le mode « Wireshark pour agents » (page Proxy, vue wire)
+
+La vue **wire** de la page Proxy est un analyseur de protocole spécialisé pour
+les agents IA. Les sections ci-dessous s'enchaînent comme dans Wireshark :
+disséquer, filtrer, colorer, statistiques, expert-info, suivre le flux.
+
+### 6.1 Dissection en couches (L3/L4 → L8 sémantique)
+
+Chaque flux porte une pile de couches :
+
+| Couche | Contenu | Exemple de lecture |
+|---|---|---|
+| L3/L4 | IP/ports réels, transport | qui parle à qui sur le réseau |
+| TLS | version, cipher, SNI, JA3, certificat | empreinte du client, dérive |
+| HTTP | version, headers (secrets masqués) | les en-têtes réels de l'échange |
+| timing | TCP/TLS/TTFB/total (waterfall) | où le temps passe |
+| **L8** | dialecte LLM : provider, modèle, messages, tools offerts/invoqués, tokens, stop | CE QUE LE MODELE A DECIDE |
+
+Le dissecteur L8 lit les trois formes de protocole LLM : **OpenAI-compatible**
+(openai, Groq, Mistral, DeepSeek, xAI, OpenRouter, Together, GLM/Zai, Qwen,
+Cerebras, vLLM auto-hébergé... — la forme `{model, messages, tools}`), **Anthropic
+messages** et **Gemini generateContent** (`contents`/`parts`/`functionCall`).
+Un flux non-LLM reste à l'état brut (jamais de décodeur deviné).
+
+### 6.2 Le dissecteur inter-agents (L9 : handoffs + MCP)
+
+Les échanges agent↔agent et MCP sont disséqués sémantiquement : un
+`action_type: handoff` (from_agent/to_agent, transfer_id) ou `invoke_tool` MCP
+(tool, call_id, tokens) est levé en échange lisible. Trois lectures :
+
+- **Chaine inter-agents** (section dépliable) : la suite des transferts
+  `A -> B -> C` avec, par saut, le travail MCP de l'agent qui reçoit (outils,
+  tokens). Une chaine avec un saut refusé l'annonce en tête — le maillon cassé.
+- **Timeline décision** : chaque transfert apparaît comme une étape
+  `transfert`/`outil MCP` entre les réflexions et les effets — le moment exact
+  où la responsabilité change de main.
+- **Filtres `l9.*`** : `l9.kind == "handoff"`, `l9.from_agent == "triage"`,
+  `l9.to_agent == "finance-agent"`, `l9.accepted == 0` (refusés),
+  `l9.output_tokens > 1000`.
+
+### 6.3 Display-filter (le langage de filtre façon Wireshark)
+
+Le champ de filtre accepte une expression composable sur TOUTES les couches
+disséquées (autocomplete intégré) :
+
+```
+l3l4.dst_port == 443 && tls.ja3 != "d41d8..."
+l8.provider == "openai" && l8.tokens.total? ...
+l8.tool contains "delete" || status >= 500
+l9.kind == "handoff" && l9.accepted == 0
+instance == "attacker" && session == "s-12"
+```
+
+### 6.4 Coloring rules + vues partageables
+
+`?colors=red:status >= 500;amber:l8.tool == "delete_repo"` colore les lignes
+(première règle qui matche) ; un filtre + des règles + une sélection = une vue
+deep-linkable, l'équivalent d'un profil Wireshark à partager avec un auditeur.
+
+### 6.5 Statistiques
+
+La section Statistiques donne la hiérarchie de protocole (part de chaque couche),
+la hiérarchie de dialectes LLM (quelle forme de protocole a traversé le fil, par
+modèle), la comptabilité tokens par instance, et l'empreinte inter-agents
+(handoffs, invokes MCP, refusés, effectif).
+
+### 6.6 Expert-info (audit de conformité défensif)
+
+Des signaux calculés sur la capture **contre ce qui est DÉCLARÉ** (jamais des
+heuristiques d'attaque) :
+
+| Signal | Sévérité | Lecture |
+|---|---|---|
+| `secret_in_clear` | alerte | une clé-API non masquée dans un corps (contrat de redaction) |
+| `ja3_drift` | note | l'empreinte TLS d'une instance change en cours de capture |
+| `tls_downgrade` | note | une instance négocie un TLS inférieur à un échange antérieur |
+| `server_error` | alerte | la cible a répondu 5xx |
+| `handoff_refused` | alerte | un transfert inter-agents / invoke MCP REFUSÉ par la cible |
+| `unscoped_handoff` | erreur | un handoff vers un agent HORS du scope déclaré de l'émetteur |
+
+### 6.7 Capture portable `.agentpcap`
+
+**Export .agentpcap** sérialise la sélection courante avec une chaine de hachage
+anti-falsification ; **Importer** rejoue la capture hors-ligne (vérification
+d'intégrité affichée) — le pcap partageable d'un audit, sans backend.

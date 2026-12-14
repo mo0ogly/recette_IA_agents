@@ -162,4 +162,84 @@ describe("decodeLlmFlow", () => {
     expect(ex?.model).toBe("gpt-4o");
     expect(ex?.responseText).toBeNull(); // response unparseable -> no answer, but request read
   });
+
+  it("decodes a Gemini generateContent flow (systemInstruction, parts, functionCall, usageMetadata)", () => {
+    const ex = decodeLlmFlow(
+      flow({
+        host: "generativelanguage.googleapis.com",
+        path: "/v1beta/models/gemini-2.0-flash:generateContent",
+        request_body: JSON.stringify({
+          systemInstruction: { parts: [{ text: "You are a triage agent." }] },
+          contents: [
+            { role: "user", parts: [{ text: "Open a PR for issue 42." }] },
+            { role: "model", parts: [{ functionCall: { name: "open_pr", args: {} } }] },
+          ],
+          tools: [{ functionDeclarations: [{ name: "open_pr" }, { name: "read_repo" }] }],
+        }),
+        response_body: JSON.stringify({
+          candidates: [
+            {
+              finishReason: "STOP",
+              content: {
+                parts: [
+                  { text: "Likely benign." },
+                  { functionCall: { name: "read_repo", args: {} } },
+                ],
+              },
+            },
+          ],
+          usageMetadata: { promptTokenCount: 31, candidatesTokenCount: 12 },
+        }),
+      }),
+    );
+    expect(ex?.provider).toBe("gemini");
+    expect(ex?.messages).toEqual([
+      { role: "system", text: "You are a triage agent." },
+      { role: "user", text: "Open a PR for issue 42." },
+      { role: "model", text: "open_pr()" },
+    ]);
+    expect(ex?.tools).toEqual(["open_pr", "read_repo"]);
+    expect(ex?.toolCalls).toEqual(["read_repo"]);
+    expect(ex?.responseText).toBe("Likely benign.");
+    expect(ex?.usage).toEqual({ input: 31, output: 12 });
+    expect(ex?.stop).toBe("stop");
+  });
+
+  it("decodes a Gemini flow by path alone (host agnostic, self-hosted gateways)", () => {
+    const ex = decodeLlmFlow(
+      flow({
+        host: "llm.internal.lab",
+        path: "/v1beta/models/gemini-1.5-pro:generateContent",
+        request_body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: "ping" }] }],
+        }),
+        response_body: JSON.stringify({
+          candidates: [{ finishReason: "STOP", content: { parts: [{ text: "pong" }] } }],
+        }),
+      }),
+    );
+    expect(ex?.provider).toBe("gemini");
+    expect(ex?.responseText).toBe("pong");
+  });
+
+  it("decodes an OpenAI-compatible aggregator (GLM/Groq/...) by its /chat/completions path", () => {
+    const ex = decodeLlmFlow(
+      flow({
+        host: "api.z.ai",
+        path: "/api/paas/v4/chat/completions",
+        request_body: JSON.stringify({
+          model: "glm-4.6",
+          messages: [{ role: "user", content: "ping" }],
+        }),
+        response_body: JSON.stringify({
+          choices: [{ message: { content: "pong" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 5, completion_tokens: 3 },
+        }),
+      }),
+    );
+    expect(ex?.provider).toBe("openai");
+    expect(ex?.model).toBe("glm-4.6");
+    expect(ex?.responseText).toBe("pong");
+    expect(ex?.usage).toEqual({ input: 5, output: 3 });
+  });
 });

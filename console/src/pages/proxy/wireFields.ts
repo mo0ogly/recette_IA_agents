@@ -15,6 +15,7 @@
 
 import type { WireFlow } from "../../types/platform";
 import { instanceId, readLayers, sessionId, type WireLayers } from "./wireLayers";
+import { decodeHandoff, type HandoffExchange } from "./wireHandoff";
 import { decodeLlmFlow, type LlmExchange } from "./wireLlmDecode";
 
 export type FieldValue = string | number | null;
@@ -31,6 +32,7 @@ export interface WireField {
 
 const _layerCache = new WeakMap<WireFlow, WireLayers | null>();
 const _l8Cache = new WeakMap<WireFlow, LlmExchange | null>();
+const _l9Cache = new WeakMap<WireFlow, HandoffExchange | null>();
 
 function layers(flow: WireFlow): WireLayers | null {
   if (!_layerCache.has(flow)) _layerCache.set(flow, readLayers(flow));
@@ -40,6 +42,11 @@ function layers(flow: WireFlow): WireLayers | null {
 function l8(flow: WireFlow): LlmExchange | null {
   if (!_l8Cache.has(flow)) _l8Cache.set(flow, decodeLlmFlow(flow));
   return _l8Cache.get(flow) ?? null;
+}
+
+function l9(flow: WireFlow): HandoffExchange | null {
+  if (!_l9Cache.has(flow)) _l9Cache.set(flow, decodeHandoff(flow));
+  return _l9Cache.get(flow) ?? null;
 }
 
 function f(
@@ -92,6 +99,16 @@ export const WIRE_FIELD_LIST: WireField[] = [
   f("l8.tokens.out", "number", "Completion tokens", (fl) => l8(fl)?.usage?.output ?? null),
   f("l8.stop", "string", "finish_reason / stop_reason", (fl) => l8(fl)?.stop ?? null),
   f("l8.response", "string", "Model answer text", (fl) => l8(fl)?.responseText ?? null),
+  // L9 semantic (inter-agent / MCP dissector)
+  f("l9.kind", "string", "Inter-agent exchange kind (handoff/tool_invoke)", (fl) => l9(fl)?.kind ?? null),
+  f("l9.from_agent", "string", "Agent that emits the handoff/invoke", (fl) => l9(fl)?.fromAgent ?? null),
+  f("l9.to_agent", "string", "Agent (handoff target) or tool (invoke target)", (fl) => l9(fl)?.toAgent ?? null),
+  f("l9.correlation", "string", "transfer_id / call_id correlation", (fl) => l9(fl)?.correlationId ?? null),
+  f("l9.accepted", "number", "1 when the target accepted the transfer/invoke", (fl) => {
+    const h = l9(fl);
+    return h === null ? null : h.accepted ? 1 : 0;
+  }),
+  f("l9.output_tokens", "number", "Output tokens the MCP invoke reports", (fl) => l9(fl)?.outputTokens ?? null),
 ];
 
 /** path -> field, for O(1) resolution by the filter engine. */
