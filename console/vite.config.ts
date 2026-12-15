@@ -8,5 +8,8 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/setupTests.ts"],
+    // Never collect the GitLab export snapshot (.gitlab-export/tree): it is a
+    // read-only scrubbed mirror of the tree, its tests duplicate this suite.
+    exclude: ["**/node_modules/**", "**/.gitlab-export/**", "**/dist/**"],
   },
 });

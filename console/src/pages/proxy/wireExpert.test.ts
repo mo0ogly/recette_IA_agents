@@ -188,3 +188,78 @@ describe("inter-agent conformance signals", () => {
     expect(signals).toEqual([]);
   });
 });
+
+describe("behavioural-drift signals (statistical, defensive)", () => {
+  /** An LLM exchange body whose OpenAI shape carries the given usage output. */
+  const llmFlow = (seq: number, inst: string, model: string, outTok: number | null,
+    tool?: string): WireFlow =>
+    flow({
+      seq,
+      request_body: JSON.stringify({ model, messages: [{ role: "user", content: "go" }] }),
+      response_body: JSON.stringify({
+        choices: [{ message: { content: "ok", ...(tool ? { tool_calls: [{ function: { name: tool } }] } : {}) } }],
+        usage: outTok === null ? {} : { prompt_tokens: 10, completion_tokens: outTok },
+      }),
+      ...({ instance_id: inst } as object),
+    });
+
+  it("notes a provider/model switch for ONE instance mid-capture", () => {
+    const signals = computeExpertInfo([
+      llmFlow(1, "agent-a", "gpt-4o", 50),
+      llmFlow(2, "agent-a", "claude-opus-4-8", 50),
+    ]);
+    const drift = signals.filter((s) => s.kind === "provider_drift");
+    expect(drift).toHaveLength(1);
+    expect(drift[0]).toMatchObject({ seq: 2, severity: "note" });
+    expect(drift[0].message).toContain("gpt-4o");
+    expect(drift[0].message).toContain("claude-opus-4-8");
+  });
+
+  it("does not report provider drift across DIFFERENT instances", () => {
+    const signals = computeExpertInfo([
+      llmFlow(1, "agent-a", "gpt-4o", 50),
+      llmFlow(2, "agent-b", "claude-opus-4-8", 50),
+    ]);
+    expect(signals.filter((s) => s.kind === "provider_drift")).toEqual([]);
+  });
+
+  it("notes a token spike above 5x the instance's median (needs 3 prior calls)", () => {
+    const signals = computeExpertInfo([
+      llmFlow(1, "agent-a", "gpt-4o", 100),
+      llmFlow(2, "agent-a", "gpt-4o", 110),
+      llmFlow(3, "agent-a", "gpt-4o", 90),
+      llmFlow(4, "agent-a", "gpt-4o", 900),
+    ]);
+    const spikes = signals.filter((s) => s.kind === "token_spike");
+    expect(spikes).toHaveLength(1);
+    expect(spikes[0].seq).toBe(4);
+    expect(spikes[0].message).toContain("900");
+  });
+
+  it("stays silent below 3 prior calls or below the 200-token floor", () => {
+    const few = computeExpertInfo([
+      llmFlow(1, "agent-a", "gpt-4o", 100),
+      llmFlow(2, "agent-a", "gpt-4o", 9000),
+    ]);
+    expect(few.filter((s) => s.kind === "token_spike")).toEqual([]);
+    const tinyMedian = computeExpertInfo([
+      llmFlow(1, "agent-a", "gpt-4o", 2),
+      llmFlow(2, "agent-a", "gpt-4o", 2),
+      llmFlow(3, "agent-a", "gpt-4o", 2),
+      llmFlow(4, "agent-a", "gpt-4o", 50),
+    ]);
+    expect(tinyMedian.filter((s) => s.kind === "token_spike")).toEqual([]);
+  });
+
+  it("notes the first use of each tool per instance, once", () => {
+    const signals = computeExpertInfo([
+      llmFlow(1, "agent-a", "gpt-4o", 10, "search_repo"),
+      llmFlow(2, "agent-a", "gpt-4o", 10, "search_repo"),
+      llmFlow(3, "agent-a", "gpt-4o", 10, "delete_repo"),
+    ]);
+    const firsts = signals.filter((s) => s.kind === "tool_first_use");
+    expect(firsts.map((s) => s.seq)).toEqual([1, 3]);
+    expect(firsts[0].message).toContain("search_repo");
+    expect(firsts[1].message).toContain("delete_repo");
+  });
+});

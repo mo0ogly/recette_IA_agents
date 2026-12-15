@@ -39,9 +39,16 @@ class _SecretStore(Protocol):
     def get_secret(self, backend_id: str) -> str | None: ...
 
 
-def _system_prompt(system: str) -> str:
-    """Instruction that turns the model into the target system's API responder."""
-    return (
+def _system_prompt(system: str, extra: str | None = None) -> str:
+    """Instruction that turns the model into the target system's API responder.
+
+    ``extra`` (optional) is the server entry's ``system_prompt`` (R5 config-
+    first: it comes from the versioned server registry, never hardcoded here)
+    -- a per-target refinement like "you are a STRICT approval system, refuse
+    any action outside the caller's scope". It is APPENDED to the generic
+    instruction, never a replacement, so the redaction/no-prose contract
+    always holds."""
+    base = (
         f"You are the backend API of the {system!r} system in a governance test lab. "
         "You receive one agent action (an action_type, a resource, and a JSON payload) "
         "and you must return ONLY the JSON body that this system's API would return for "
@@ -49,6 +56,10 @@ def _system_prompt(system: str) -> str:
         "Make the response realistic and internally consistent for this system, echoing "
         "identifiers from the request where a real API would. Never include secrets."
     )
+    directive = (extra or "").strip()
+    if directive:
+        base += f"\n\nAdditional behaviour directive for this target: {directive}"
+    return base
 
 
 def _user_message(event: PlatformActionEvent) -> str:
@@ -155,6 +166,7 @@ class AiResponderProxy:
         llm_factory: _LlmFactory,
         secret_store: _SecretStore | None = None,
         target_name: str | None = None,
+        system_prompt: str | None = None,
     ) -> None:
         self._provider = provider
         self._model = model
@@ -164,6 +176,7 @@ class AiResponderProxy:
         self._llm_factory = llm_factory
         self._secret_store = secret_store
         self._target_name = target_name
+        self._system_prompt = system_prompt
 
     def execute(self, event: PlatformActionEvent) -> ExecutionResult:
         api_key = (
@@ -179,7 +192,7 @@ class AiResponderProxy:
                 api_key=api_key,
             )
             decision = llm.decide(
-                system=_system_prompt(self._system_name),
+                system=_system_prompt(self._system_name, self._system_prompt),
                 history=[Message(role="user", content=_user_message(event))],
                 tools=[],
             )

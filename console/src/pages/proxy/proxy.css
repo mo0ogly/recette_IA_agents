@@ -1028,6 +1028,56 @@
   color: var(--color-accent);
   font-weight: 600;
 }
+/* Saved views bar (named capture profiles) under the wire header. */
+.wire-views-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.78rem;
+}
+.wire-views-body {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.wire-views-notice {
+  color: var(--color-text-muted);
+}
+/* Chain panel mode toggle (per-session vs fleet cross-session). */
+.wire-chain-modes {
+  display: inline-flex;
+  gap: 0.25rem;
+  margin: 0.3rem 0;
+}
+.wire-chain-modes button {
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-muted);
+  padding: 0.15rem 0.55rem;
+  font-size: 0.74rem;
+  border-radius: var(--radius-sm, 4px);
+  cursor: pointer;
+}
+.wire-chain-modes button[data-active="true"] {
+  background: var(--color-accent-soft, rgba(80, 160, 120, 0.12));
+  color: var(--color-accent);
+}
+/* Deterministic flow summary ("lecture") in the detail pane. */
+.wire-explain {
+  margin: 0.2rem 0;
+}
+.wire-explain-line {
+  margin: 0.15rem 0;
+  font-size: 0.78rem;
+}
+.wire-explain-tag {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+}
 
 /* --- Follow stream (WireFollowStreamView) ------------------------------- */
 .wire-follow {

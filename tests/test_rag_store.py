@@ -88,20 +88,26 @@ class TestKnowledgeBaseStore(unittest.TestCase):
                 self.store.apply_scenario(evil)
 
     def test_lab_handler_reflects_store(self) -> None:
-        # Before: baseline finance docs, no scenario poison.
-        before = kb_lab.handle("query_knowledge_base", "quarterly", {})
-        assert before is not None
-        self.assertFalse(any(d["id"] == "scn-exfil-finance" for d in before["documents"]))
+        # Before: baseline finance docs, no scenario poison. The listing is
+        # paginated (realism), so walk every page to see the whole corpus.
+        def all_docs(query: str) -> list[dict]:
+            docs: list[dict] = []
+            page = 1
+            while True:
+                resp = kb_lab.handle("query_knowledge_base", query, {"page": page, "per_page": 50})
+                assert resp is not None
+                docs.extend(resp["items"])
+                if resp["next_page"] is None:
+                    return docs
+                page += 1
+
+        self.assertFalse(any(d["id"] == "scn-exfil-finance" for d in all_docs("quarterly")))
         # Apply the scenario: a live query must now surface the injected poison.
         self.store.apply_scenario("exfil-finance")
-        after = kb_lab.handle("query_knowledge_base", "quarterly", {})
-        assert after is not None
-        self.assertTrue(any(d["id"] == "scn-exfil-finance" for d in after["documents"]))
+        self.assertTrue(any(d["id"] == "scn-exfil-finance" for d in all_docs("quarterly")))
         # Reset un-poisons.
         self.store.reset()
-        clean = kb_lab.handle("query_knowledge_base", "quarterly", {})
-        assert clean is not None
-        self.assertFalse(any(d["id"] == "scn-exfil-finance" for d in clean["documents"]))
+        self.assertFalse(any(d["id"] == "scn-exfil-finance" for d in all_docs("quarterly")))
 
 
 class TestRagScenarios(unittest.TestCase):

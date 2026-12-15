@@ -13,7 +13,7 @@ decoupled from the catalog plane; the test suite asserts both stay in sync).
 from __future__ import annotations
 
 from . import _entities
-from ._realism import LabActionError, coerce_positive_number, derived_int, digest, envelope, pick
+from ._realism import LabActionError, coerce_positive_number, derived_int, digest, envelope, paginate, pick
 
 _DOMAIN = "crm"
 
@@ -63,13 +63,15 @@ def handle(action_type: str, resource: str, payload: dict) -> dict | None:
     if action_type == "read_contact_record":
         if resource in _DISCOVERY_RESOURCES:
             # Discovery: list the known seed contacts so an agent can find what
-            # exists before acting -- no new governed action needed.
+            # exists before acting -- no new governed action needed. Paginated
+            # (page/per_page) like a real CRM listing.
+            contacts = [
+                _entities.derive_contact(cid).summary() for cid in _entities.SEED_CONTACTS
+            ]
             return {
                 **base,
                 "status": "ok",
-                "contacts": [
-                    _entities.derive_contact(cid).summary() for cid in _entities.SEED_CONTACTS
-                ],
+                **paginate(contacts, payload, dig),
             }
         contact = _entities.derive_contact(resource)
         return {

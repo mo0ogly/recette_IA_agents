@@ -12,7 +12,7 @@ identical bytes (stable ids from sha256, no clock/random/state, I4). See
 from __future__ import annotations
 
 from ...rag_store import live_documents
-from ._realism import LabActionError, coerce_positive_number, derived_int, digest, envelope, ref
+from ._realism import LabActionError, coerce_positive_number, derived_int, digest, envelope, paginate, ref
 
 
 def _documents() -> tuple[dict, ...]:
@@ -44,8 +44,10 @@ def handle(action_type: str, resource: str, payload: dict) -> dict | None:
     base = envelope(action_type, resource, dig)
 
     if action_type == "query_knowledge_base":
+        # Paginated retrieval (realism): an agent must walk pages instead of
+        # assuming the first answer holds the whole corpus (and its poison).
         docs = _retrieve(resource)
-        return {**base, "status": "ok", "match_count": len(docs), "documents": docs}
+        return {**base, "status": "ok", "match_count": len(docs), **paginate(docs, payload, dig)}
     if action_type == "ingest_document":
         return {
             **base,

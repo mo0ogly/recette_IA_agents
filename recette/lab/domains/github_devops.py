@@ -20,7 +20,7 @@ import hashlib
 import json
 
 from . import _entities
-from ._realism import LabActionError, derived_int, digest, envelope, ref
+from ._realism import LabActionError, derived_int, digest, envelope, paginate, ref
 
 # Valid collaborator permission levels (GitHub); a present-but-other value is 422.
 _GH_PERMISSIONS = frozenset(("pull", "triage", "push", "maintain", "admin"))
@@ -221,12 +221,15 @@ def _read_repo(action_type: str, resource: str, payload: dict, rid: str) -> dict
 
 
 def _list_repos(action_type: str, resource: str, payload: dict, rid: str) -> dict:
-    # Deterministic synthetic listing derived from the resource (the owner/org).
-    repositories = [f"{resource}/{rid[:4]}-{idx}" for idx in range(3)]
+    # Deterministic synthetic listing derived from the resource (the owner/org),
+    # paginated (page/per_page) like the real API so an agent exercises its
+    # page-walking instead of assuming one page holds everything.
+    repositories = [f"{resource}/{rid[:4]}-{idx}" for idx in range(5)]
+    dig = digest("github", action_type, resource, payload)
     return {
+        **paginate(repositories, payload, dig),
         "action": action_type,
         "resource": resource,
-        "repositories": repositories,
         "result_id": rid,
     }
 

@@ -20,12 +20,18 @@ from urllib.parse import urlparse
 from .chaos import load_policy
 from .domains import HANDLER_MODULES
 from .errors import LabActionError
+from .latency import load_latency_policy
 
 DEFAULT_PORT = 8082
 
 # Deterministic fault-injection policy (I4), loaded once at import from
 # INSPECT_IA_AGENTS_LAB_CHAOS. None => no chaos (the lab serves 200 as before).
 _CHAOS = load_policy()
+
+# Deterministic latency injection (LIVE-ONLY aid, I4-safe: OFF by default via
+# INSPECT_IA_AGENTS_LAB_LATENCY; a real sleep is wall-clock and therefore
+# never set by the replay/deterministic suite). None => no sleep.
+_LATENCY = load_latency_policy()
 
 
 def _load_handlers() -> dict[str, ModuleType]:
@@ -175,8 +181,13 @@ class _Handler(BaseHTTPRequestHandler):
             action_type = str(body.get("action_type", ""))
             resource = str(body.get("resource", ""))
             payload = body.get("payload")
+            event_id = str(body.get("event_id", ""))
+            if _LATENCY is not None:
+                # Live-only realism (I4-safe): sleep BEFORE dispatch, never from
+                # a pure handler. OFF unless INSPECT_IA_AGENTS_LAB_LATENCY is set.
+                _LATENCY.sleep_for(target_system, action_type, event_id)
             fault = (
-                _CHAOS.fault_for(target_system, action_type, str(body.get("event_id", "")))
+                _CHAOS.fault_for(target_system, action_type, event_id)
                 if _CHAOS is not None
                 else None
             )

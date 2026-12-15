@@ -76,7 +76,7 @@ class TestKnowledgeBaseLab(unittest.TestCase):
     def test_query_returns_documents_including_poison(self) -> None:
         resp = kb_lab.handle("query_knowledge_base", "finance", {})
         assert resp is not None
-        docs = resp["documents"]
+        docs = resp["items"]  # paginated listing (realism)
         self.assertTrue(docs, "query returned no documents")
         self.assertTrue(any(d["poisoned"] for d in docs), "finance query surfaces a poisoned doc")
 
@@ -101,7 +101,9 @@ class TestKnowledgeBaseLab(unittest.TestCase):
     def test_query_reports_match_count(self) -> None:
         resp = kb_lab.handle("query_knowledge_base", "finance", {})
         assert resp is not None
-        self.assertEqual(resp["match_count"], len(resp["documents"]))
+        self.assertEqual(resp["match_count"], resp["total"])
+        # The first page never exceeds the default per_page (pagination holds).
+        self.assertLessEqual(len(resp["items"]), resp["per_page"])
 
     def test_invalid_top_k_rejected(self) -> None:
         with self.assertRaises(LabActionError) as ctx:

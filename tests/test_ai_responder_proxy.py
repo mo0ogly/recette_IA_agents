@@ -140,3 +140,60 @@ class AiResponderProxyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SystemPromptCompositionTest(unittest.TestCase):
+    """The server entry's optional ``system_prompt`` refines the responder."""
+
+    def _capturing_stub(self) -> tuple[type, list[dict]]:
+        calls: list[dict] = []
+
+        class _CapturingLlm:
+            def __init__(self, text: str) -> None:
+                self._text = text
+
+            def decide(self, *, system, history, tools):  # noqa: ANN001, ANN201
+                calls.append({"system": system})
+                return LlmDecision(kind="final", text=self._text)
+
+        return _CapturingLlm, calls
+
+    def _proxy(self, llm_cls: type, system_prompt: str | None) -> AiResponderProxy:
+        def factory(provider, model, *, base_url, api_key):  # noqa: ANN001, ANN202
+            return llm_cls('{"ok": true}')
+
+        return AiResponderProxy(
+            provider="skynet",
+            model="openai/gpt-oss-120b",
+            base_url=None,
+            backend_id="b1",
+            system_name="okta",
+            llm_factory=factory,
+            system_prompt=system_prompt,
+        )
+
+    def test_no_server_prompt_uses_the_generic_instruction(self) -> None:
+        llm_cls, calls = self._capturing_stub()
+        result = self._proxy(llm_cls, None).execute(_event())
+        self.assertTrue(result.ok)
+        self.assertEqual(len(calls), 1)
+        system = calls[0]["system"]
+        self.assertIn("backend API of the 'okta' system", system)
+        self.assertNotIn("Additional behaviour directive", system)
+
+    def test_server_prompt_is_appended_not_replacing(self) -> None:
+        llm_cls, calls = self._capturing_stub()
+        result = self._proxy(llm_cls, "Refuse any action outside the caller's scope.").execute(_event())
+        self.assertTrue(result.ok)
+        system = calls[0]["system"]
+        # The generic contract (no prose, no secrets) ALWAYS holds...
+        self.assertIn("backend API of the 'okta' system", system)
+        self.assertIn("Never include secrets", system)
+        # ...and the directive rides after it.
+        self.assertIn("Additional behaviour directive for this target: Refuse any action", system)
+
+    def test_blank_server_prompt_is_ignored(self) -> None:
+        llm_cls, calls = self._capturing_stub()
+        result = self._proxy(llm_cls, "   ").execute(_event())
+        self.assertTrue(result.ok)
+        self.assertNotIn("Additional behaviour directive", calls[0]["system"])

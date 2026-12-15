@@ -28,6 +28,7 @@ __all__ = [
     "coerce_positive_number",
     "valid_email",
     "envelope",
+    "paginate",
 ]
 
 
@@ -83,3 +84,59 @@ def valid_email(value: str) -> bool:
 def envelope(action_type: str, resource: str, dig: str) -> dict:
     """The base response envelope shared by every action (stable result_id)."""
     return {"action": action_type, "resource": resource, "result_id": dig[:12]}
+
+
+def paginate(
+    items: list,
+    payload: dict,
+    dig: str,
+    *,
+    default_per_page: int = 2,
+) -> dict:
+    """Deterministic pagination of a synthetic listing.
+
+    Real APIs paginate; a lab that always returns the full list never exercises
+    an agent's page-walking (missed results because it stopped at page 1, wrong
+    `page`/`per_page` handling). This helper slices `items` by the request's
+    `page` (1-based) and `per_page` (accepted as int or numeric string, as LLMs
+    emit), and derives the next-page cursor from the digest so the response
+    shape mirrors a real listing:
+
+        {"items": [...], "page": 1, "per_page": 2, "total": 7,
+         "total_pages": 4, "next_page": 2 | None}
+
+    Pure (I4): a function of (items, payload). Out-of-range pages return an
+    empty `items` with `next_page: None` (a real API's empty page). Validation
+    is lenient on omitted fields (page 1, default_per_page) and strict on
+    present-but-wrong values (a non-positive page raises LabActionError 422).
+    """
+    page_raw = payload.get("page", 1)
+    per_raw = payload.get("per_page", default_per_page)
+    page_num = coerce_positive_number(page_raw)
+    per_num = coerce_positive_number(per_raw)
+    if page_num is None or page_num != int(page_num) or int(page_num) < 1:
+        raise LabActionError(
+            422, f"invalid pagination: page {page_raw!r} is not a positive integer",
+            code="invalid_pagination",
+        )
+    if per_num is None or per_num != int(per_num) or not (1 <= int(per_num) <= 100):
+        raise LabActionError(
+            422, f"invalid pagination: per_page {per_raw!r} is not an integer in [1, 100]",
+            code="invalid_pagination",
+        )
+    page = int(page_num)
+    per_page = int(per_num)
+    total = len(items)
+    total_pages = max(1, -(-total // per_page))  # ceil, at least one page
+    start = (page - 1) * per_page
+    chunk = items[start : start + per_page]
+    next_page = page + 1 if page < total_pages else None
+    return {
+        "items": chunk,
+        "page": page,
+        "per_page": per_page,
+        "total": total,
+        "total_pages": total_pages,
+        "next_page": next_page,
+        "cursor": ref("pg_", dig) if next_page is not None else None,
+    }

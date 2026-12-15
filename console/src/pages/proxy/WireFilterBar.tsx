@@ -118,7 +118,7 @@ export default function WireFilterBar({
           className="proxy-filter-input"
           type="text"
           data-testid="wire-filter-df"
-          placeholder='tls.ja3 == aaa && l8.tool contains "delete"'
+          placeholder='l8.prompt contains "delete" && status >= 400'
           value={filter.df ?? ""}
           onChange={(e) => setParam("df", e.target.value)}
           aria-invalid={dfError !== null}

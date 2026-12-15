@@ -44,6 +44,8 @@ import {
 } from "./wireFlowModel";
 import { useDeltaFeed, type DeltaEnvelope } from "./useDeltaFeed";
 import WireFilterBar from "./WireFilterBar";
+import WireSavedViewsBar from "./WireSavedViewsBar";
+import type { SavedViewKey } from "./wireSavedViews";
 import InstanceSessionSummary from "./InstanceSessionSummary";
 import WireExpertPanel from "./WireExpertPanel";
 import WireChainPanel from "./WireChainPanel";
@@ -143,6 +145,27 @@ export default function WirePanel({ onStatus, paused }: SourcePanelProps): JSX.E
           const next = new URLSearchParams(prev);
           if (session !== null) next.set("session", session);
           if (instance !== null) next.set("instance", instance);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setParams],
+  );
+
+  // Saved-view apply: the preset REPLACES the wire filter clauses in ONE URL
+  // update (deep-linkable, no race). Keys the preset omits are cleared, so
+  // applying a view is a clean switch, not a merge with the current clauses.
+  const onApplySavedView = useCallback(
+    (clauses: Partial<Record<SavedViewKey, string>>): void => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          for (const key of ["host", "method", "status", "run", "session", "instance", "df", "q", "colors", "view"] as const) {
+            const value = clauses[key];
+            if (value !== undefined && value !== "") next.set(key, value);
+            else next.delete(key);
+          }
           return next;
         },
         { replace: true },
@@ -571,6 +594,11 @@ export default function WirePanel({ onStatus, paused }: SourcePanelProps): JSX.E
           Vider le tampon
         </button>
       </header>
+
+      {/* Saved capture profiles (Wireshark named views): a preset writes its
+          filter clauses back into the URL in ONE update, so applying one is
+          deep-linkable. The list lives in per-viewer localStorage. */}
+      <WireSavedViewsBar params={params} onApply={onApplySavedView} />
 
       <WireFilterBar
         filter={filter}

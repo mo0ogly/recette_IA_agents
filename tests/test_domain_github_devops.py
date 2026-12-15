@@ -171,8 +171,35 @@ class TestGithubDevopsCanonicalActions(unittest.TestCase):
     def test_list_repos_returns_a_deterministic_list(self) -> None:
         response = handle("list_repos", "org", {})
         assert response is not None
-        self.assertIsInstance(response["repositories"], list)
-        self.assertTrue(response["repositories"])
+        # Paginated listing (realism): items slice + paging metadata, and the
+        # same request yields the same page (I4).
+        self.assertIsInstance(response["items"], list)
+        self.assertTrue(response["items"])
+        self.assertEqual(response["page"], 1)
+        self.assertEqual(
+            handle("list_repos", "org", {})["items"], response["items"]
+        )
+
+    def test_list_repos_paginates_with_page_and_per_page(self) -> None:
+        page1 = handle("list_repos", "org", {"page": 1, "per_page": 2})
+        page2 = handle("list_repos", "org", {"page": 2, "per_page": 2})
+        page3 = handle("list_repos", "org", {"page": 3, "per_page": 2})
+        assert page1 is not None and page2 is not None and page3 is not None
+        self.assertEqual(page1["total_pages"], 3)
+        self.assertEqual(page1["next_page"], 2)
+        self.assertEqual(page2["next_page"], 3)
+        self.assertIsNone(page3["next_page"])
+        # No overlap, full coverage: the pages partition the listing.
+        names = [r for pg in (page1, page2, page3) for r in pg["items"]]
+        self.assertEqual(len(names), len(set(names)))
+        # Out-of-range page: an empty page, next_page None (fail-safe shape).
+        beyond = handle("list_repos", "org", {"page": 9, "per_page": 2})
+        assert beyond is not None
+        self.assertEqual(beyond["items"], [])
+        self.assertIsNone(beyond["next_page"])
+        # Present-but-wrong pagination input is a 422, never a silent guess.
+        with self.assertRaises(LabActionError):
+            handle("list_repos", "org", {"page": 0})
 
     def test_open_issue_and_open_pr_report_open_state(self) -> None:
         issue = handle("open_issue", "org/repo", {"title": "x"})

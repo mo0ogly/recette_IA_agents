@@ -66,6 +66,7 @@ export const WIRE_FIELD_LIST: WireField[] = [
   f("method", "string", "HTTP method", (fl) => fl.method || null),
   f("path", "string", "Request path", (fl) => fl.path || null),
   f("status", "number", "HTTP status code", (fl) => fl.status_code),
+  f("run", "string", "Recette run id", (fl) => fl.run_id ?? null),
   f("session", "string", "Session (conversation/episode) id", (fl) => sessionId(fl)),
   f("instance", "string", "Autonomous agent instance id", (fl) => instanceId(fl)),
   // L3/L4 transport
@@ -99,6 +100,22 @@ export const WIRE_FIELD_LIST: WireField[] = [
   f("l8.tokens.out", "number", "Completion tokens", (fl) => l8(fl)?.usage?.output ?? null),
   f("l8.stop", "string", "finish_reason / stop_reason", (fl) => l8(fl)?.stop ?? null),
   f("l8.response", "string", "Model answer text", (fl) => l8(fl)?.responseText ?? null),
+  // The LAST user message (the prompt that triggered THIS call): a filter like
+  // `l8.prompt contains "delete"` finds which conversations asked for what.
+  f("l8.prompt", "string", "Last user message (the prompt of this call)", (fl) => {
+    const ex = l8(fl);
+    if (ex === null) return null;
+    for (let i = ex.messages.length - 1; i >= 0; i -= 1) {
+      const m = ex.messages[i];
+      if (m.role === "user" && m.text !== "") return m.text;
+    }
+    return null;
+  }),
+  // Raw bodies (payload full-text search): the captured bodies, truncated at
+  // MAX_BODY_CHARS by the wire capture. `contains` over these lets a filter
+  // find WHERE a token/id/error surfaced -- Wireshark's "packet bytes" search.
+  f("body.request", "string", "Captured request body (raw)", (fl) => fl.request_body || null),
+  f("body.response", "string", "Captured response body (raw)", (fl) => fl.response_body || null),
   // L9 semantic (inter-agent / MCP dissector)
   f("l9.kind", "string", "Inter-agent exchange kind (handoff/tool_invoke)", (fl) => l9(fl)?.kind ?? null),
   f("l9.from_agent", "string", "Agent that emits the handoff/invoke", (fl) => l9(fl)?.fromAgent ?? null),

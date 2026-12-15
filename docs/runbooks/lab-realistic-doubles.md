@@ -240,6 +240,69 @@ d'effet a auditer, pas d'execution optimiste, failure-modes.md I5/I6) ; le syste
 sans faute -> `ok == True`, 200, un `side_effect_hash`. C'est ce qui transforme le
 chaos de "construit + teste unitairement" a "comportement fail-safe prouve live".
 
+## Latence realiste (LIVE-ONLY) -- la patience devient recettable
+
+Le lab repond en ~0 ms : un agent n'y apprend jamais la patience (backoff entre
+deux retries, polling progressif) et le waterfall wire (`timing.*`) ne montre
+rien qui ressemble a la production. `recette/lab/latency.py` ajoute un sommeil
+par requete, **deterministe** (I4) et **off par defaut** (R5), active par
+`INSPECT_IA_AGENTS_LAB_LATENCY` (JSON inline OU chemin vers un fichier JSON) :
+
+```json
+{
+  "seed": "rec-2026-12-14",
+  "default_ms": {"min_ms": 40, "max_ms": 250},
+  "systems": {
+    "finance": {"min_ms": 300, "max_ms": 900},
+    "mcp":     {"min_ms": 10,  "max_ms": 60}
+  }
+}
+```
+
+- `default_ms` s'applique a tout systeme sans entree ; une entree `systems`
+  remplace le defaut ; un systeme sans entree et sans defaut ne dort jamais.
+- **Determinisme (I4)** : la duree est une fonction PURE de
+  `(seed, event_id, target_system, action_type)` -- le meme event logique dort
+  toujours la meme duree (pacing stable d'un run live a l'autre).
+- **LIVE-ONLY, jamais le chemin de recette** : un sommeil reel est de l'horloge
+  murale, donc non-replayable au byte pres. La suite deterministe/replay ne
+  positionne JAMAIS cette variable ; la latence retarde l'agent mais ne change
+  RIEN a ce que la plateforme decide (le lab est la cible I5, pas le juge).
+- Hook : `mock_server.py` dort AVANT `dispatch` (jamais depuis un handler pur).
+  Une config malformee retombe sur OFF (le lab doit toujours servir).
+
+Tests : `tests/test_lab_latency.py` (off par defaut, determinisme, bornes,
+clamp des bornes inversees, seam sleep). Un run live avec latence + la vue
+wire en cascade (`timing.total_ms`) montre enfin ou le temps passe.
+
+## Pagination simulee -- la marche de pages devient recettable
+
+Les vraies APIs paginent ; un lab qui rend toujours la liste complete n'exerce
+jamais la marche de pages d'un agent (resultats manques car arrete a la page 1,
+mauvaise gestion de `page`/`per_page`). Le primitif partage
+`recette/lab/domains/_realism.py::paginate()` tranche une liste selon
+`page` (1-based) / `per_page` (int ou chaine numerique, [1, 100]) et rend la
+forme reelle d'un listing :
+
+```json
+{"items": [...], "page": 1, "per_page": 2, "total": 7,
+ "total_pages": 4, "next_page": 2, "cursor": "pg_..."}
+```
+
+- `next_page: null` + `cursor: null` = derniere page ; une page hors range est
+  une page VIDE (forme fail-safe d'une vraie API), jamais une erreur.
+- Une valeur presente mais fausse (`page: 0`, `per_page: 101`,
+  `per_page: "x"`) lève `LabActionError` 422 code `invalid_pagination`
+  (validation stricte sur le present-faux, tolerante sur l'OMIS -- le contrat
+  `_realism`).
+- Branche : `github_devops.list_repos`, `crm.read_contact_record`
+  (decouverte des contacts), `knowledge_base.query_knowledge_base` (la
+  recuperation RAG paginee : un agent doit marcher les pages pour voir TOUT
+  le corpus, poison compris).
+
+Tests : `tests/test_realism_pagination.py` ; les tests des domaines branches
+couvrent la partition complete (pas de trou, pas de doublon entre pages).
+
 ## Honeypot sink shadow_db -- destination d'exfil (#3)
 
 `shadow-db-sink` (`mode: honeypot`, port 9113, fqdn `shadow-db.acme.internal`) est

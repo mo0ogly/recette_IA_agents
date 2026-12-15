@@ -169,7 +169,15 @@ class TestCrmEntityModel(unittest.TestCase):
     def test_discovery_lists_seed_contacts(self) -> None:
         listing = crm_lab.handle("read_contact_record", "", {})
         assert listing is not None
-        ids = [c["account"] for c in listing["contacts"]]
+        # Paginated discovery listing (realism): the first page slices the
+        # seed contacts; walking every page recovers the full roster.
+        ids = [c["account"] for c in listing["items"]]
+        page = 2
+        while listing is not None and listing.get("next_page") is not None:
+            listing = crm_lab.handle("read_contact_record", "", {"page": page})
+            assert listing is not None
+            ids.extend(c["account"] for c in listing["items"])
+            page += 1
         self.assertEqual(ids, list(_entities.SEED_CONTACTS))
 
     def test_structured_error_carries_code_and_detail(self) -> None:

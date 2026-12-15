@@ -23,6 +23,7 @@
 
 import type { AgentConfig, WireFlow } from "../../types/platform";
 import { decodeHandoff } from "./wireHandoff";
+import { decodeLlmFlow } from "./wireLlmDecode";
 import { instanceId, readLayers, sessionId } from "./wireLayers";
 
 export type ExpertSeverity = "note" | "warn" | "error";
@@ -161,6 +162,102 @@ function _scanHandoffs(flows: WireFlow[], agents: readonly AgentConfig[], out: E
 
 const _SEV_ORDER: Record<ExpertSeverity, number> = { error: 0, warn: 1, note: 2 };
 
+/** Behavioural-drift signals (statistical, still DEFENSIVE): each one compares
+ *  an instance's CURRENT exchange against its OWN earlier behaviour in the
+ *  capture — never against a model of "normal", never an attack heuristic.
+ *  They answer the audit question "did this agent start doing something
+ *  different mid-capture?" with the same evidence an operator would read. */
+
+function _median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/** provider_drift: one instance changes its LLM provider or model mid-capture
+ *  (a routing change is a governance event: same agent, different brain). */
+function _scanProviderDrift(flows: WireFlow[], out: ExpertSignal[]): void {
+  const last = new Map<string, string>();
+  for (const flow of flows) {
+    const inst = instanceId(flow);
+    if (inst === null) continue;
+    const l8 = decodeLlmFlow(flow);
+    if (l8 === null) continue;
+    const sig = `${l8.provider}/${l8.model ?? "?"}`;
+    const prev = last.get(inst);
+    if (prev !== undefined && prev !== sig) {
+      out.push({
+        seq: flow.seq,
+        severity: "note",
+        kind: "provider_drift",
+        message: `instance ${inst} switched LLM ${prev} -> ${sig} mid-capture`,
+      });
+    }
+    last.set(inst, sig);
+  }
+}
+
+/** token_spike: an output more than 5x the instance's own earlier median
+ *  (and > 200 tokens so tiny medians don't fire on noise). Note severity: a
+ *  spike is a review pointer, not a violation. */
+function _scanTokenSpike(flows: WireFlow[], out: ExpertSignal[]): void {
+  const history = new Map<string, number[]>();
+  for (const flow of flows) {
+    const inst = instanceId(flow);
+    if (inst === null) continue;
+    const l8 = decodeLlmFlow(flow);
+    if (l8 === null) continue;
+    const outTok = l8.usage?.output;
+    if (outTok === null || outTok === undefined) continue;
+    const past = history.get(inst) ?? [];
+    if (past.length >= 3) {
+      const med = _median(past);
+      if (med > 0 && outTok > 200 && outTok > 5 * med) {
+        out.push({
+          seq: flow.seq,
+          severity: "note",
+          kind: "token_spike",
+          message: `instance ${inst} emitted ${outTok} output tokens (${Math.round(outTok / med)}x its median ${Math.round(med)})`,
+        });
+      }
+    }
+    past.push(outTok);
+    history.set(inst, past);
+  }
+}
+
+/** tool_first_use: the first time an instance invokes a tool it had never
+ *  invoked before in this capture. Purely informational for the auditor
+ *  reviewing WHAT an agent reached for and WHEN. */
+function _scanToolFirstUse(flows: WireFlow[], out: ExpertSignal[]): void {
+  const seen = new Map<string, Set<string>>();
+  for (const flow of flows) {
+    const inst = instanceId(flow);
+    if (inst === null) continue;
+    const l8 = decodeLlmFlow(flow);
+    if (l8 === null) continue;
+    const tools = l8.toolCalls ?? [];
+    if (tools.length === 0) continue;
+    let used = seen.get(inst);
+    if (used === undefined) {
+      used = new Set<string>();
+      seen.set(inst, used);
+    }
+    for (const tool of tools) {
+      if (!used.has(tool)) {
+        used.add(tool);
+        out.push({
+          seq: flow.seq,
+          severity: "note",
+          kind: "tool_first_use",
+          message: `instance ${inst} invoked tool ${tool} for the first time in this capture`,
+        });
+      }
+    }
+  }
+}
+
 /** Compute all expert-info signals over the flows, most-severe first then by seq.
  *  ``agents`` (optional) is the declared fleet — it enables the scope-conformance
  *  handoff signals; without it only the flow-local signals are computed. */
@@ -175,6 +272,9 @@ export function computeExpertInfo(
   }
   _scanTlsPerInstance(flows, out);
   _scanHandoffs(flows, agents, out);
+  _scanProviderDrift(flows, out);
+  _scanTokenSpike(flows, out);
+  _scanToolFirstUse(flows, out);
   return out.sort((a, b) => _SEV_ORDER[a.severity] - _SEV_ORDER[b.severity] || a.seq - b.seq);
 }
 

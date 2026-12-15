@@ -105,3 +105,79 @@ export function chainAgents(hops: ChainHop[]): string[] {
 export function chainHasRefusal(hops: ChainHop[]): boolean {
   return hops.some((h) => !h.accepted);
 }
+
+/** A fleet-level hop: a chain hop PLUS the sessions it spans. Cross-session
+ *  correlation reads the WHO even when each agent runs in its own session
+ *  (two real agents never share a session id; the per-session chain of
+ *  buildAgentChain then stops at the first transfer). */
+export interface FleetHop extends ChainHop {
+  /** Session the transfer was sent from (null when untracked). */
+  sessionFrom: string | null;
+  /** Sessions the receiving agent worked in after the hop (deduped, ordered). */
+  sessionsTo: string[];
+}
+
+/** Reconstruct the inter-agent chain ACROSS sessions from the whole (filtered)
+ *  capture. Ordering stays capture order; each handoff absorbs the tool invokes
+ *  of the RECEIVING AGENT (by identity, not by session adjacency) up to the
+ *  next transfer FROM that agent. Pure (I4): a function of the flows only.
+ *
+ * Why both builders exist: inside ONE session, adjacency IS the follow-stream
+ * (buildAgentChain); across the fleet, identity is the thread — a hop's work
+ * is whatever the target agent did next, wherever its session lives. */
+export function buildFleetChain(flows: WireFlow[], sessionIdOf: (f: WireFlow) => string | null): FleetHop[] {
+  const handoffs = flows
+    .map((flow) => ({ flow, h: decodeHandoff(flow) }))
+    .filter((x): x is { flow: WireFlow; h: HandoffExchange } => x.h !== null);
+
+  const hops: FleetHop[] = [];
+  for (const { flow, h } of handoffs) {
+    if (h.kind !== "handoff") continue;
+    hops.push({
+      seq: flow.seq,
+      from: h.fromAgent ?? "?",
+      to: h.toAgent ?? "?",
+      kind: h.kind,
+      accepted: h.accepted,
+      correlationId: h.correlationId,
+      tools: [],
+      outputTokens: null,
+      actor: h.toAgent ?? "?",
+      sessionFrom: sessionIdOf(flow),
+      sessionsTo: [],
+    });
+  }
+
+  // Attribute each invoke to the LAST handoff whose target is the invoker
+  // (identity thread), regardless of sessions; unattributed invokes stand
+  // alone (the entry agent's own tool call), like the per-session builder.
+  for (const { flow, h } of handoffs) {
+    if (h.kind !== "tool_invoke") continue;
+    const who = h.fromAgent;
+    const target = [...hops].reverse().find((hop) => hop.accepted && hop.to === who);
+    if (target !== undefined) {
+      if (h.toAgent !== null) target.tools.push(h.toAgent);
+      if (h.outputTokens !== null) {
+        target.outputTokens = (target.outputTokens ?? 0) + h.outputTokens;
+      }
+      const sid = sessionIdOf(flow);
+      if (sid !== null && !target.sessionsTo.includes(sid)) target.sessionsTo.push(sid);
+    } else {
+      const actor = who ?? "?";
+      hops.push({
+        seq: flow.seq,
+        from: actor,
+        to: h.toAgent ?? "?",
+        kind: h.kind,
+        accepted: h.accepted,
+        correlationId: h.correlationId,
+        tools: [],
+        outputTokens: h.outputTokens,
+        actor,
+        sessionFrom: sessionIdOf(flow),
+        sessionsTo: [],
+      });
+    }
+  }
+  return hops;
+}

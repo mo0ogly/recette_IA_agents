@@ -425,6 +425,11 @@ def make_ai_responder_factory(
             # protocol only needs get_secret, cast at this boundary.
             secret_store=cast("_SecretStore | None", secret_store),
             target_name=fqdn if isinstance(fqdn, str) and fqdn else None,
+            # Per-target behaviour directive from the versioned server registry
+            # (R5 config-first); absent -> the generic system prompt stands.
+            system_prompt=(
+                str(server["system_prompt"]) if isinstance(server.get("system_prompt"), str) and server["system_prompt"].strip() else None
+            ),
         )
 
     return build

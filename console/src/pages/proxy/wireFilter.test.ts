@@ -76,6 +76,20 @@ describe("comparisons over dissected fields", () => {
     expect(applyWireFilter(FLOWS, "instance == attacker").map((f) => f.seq)).toEqual([1]);
     expect(applyWireFilter(FLOWS, "session == s2").map((f) => f.seq)).toEqual([2]);
   });
+  it("body full-text search over captured payloads", () => {
+    // B carries a secret-shaped token in its response body (sim fixture): the
+    // body.* fields expose the RAW captured bodies to the DSL.
+    const flows = [
+      ...FLOWS,
+      flow({ seq: 3, host: "hooks.internal", request_body: "{}",
+        response_body: JSON.stringify({ token: "sk-1234567890abcdef1234" }) }),
+    ];
+    expect(applyWireFilter(flows, 'body.response contains "sk-1234567890abcdef1234"').map((f) => f.seq)).toEqual([3]);
+    expect(applyWireFilter(flows, 'body.request contains "chat"').length).toBe(0);
+    // A's request body is "{}" per the fixture, B's is the default "{}" too;
+    // a bare body field = presence (always true when a body was captured).
+    expect(applyWireFilter(FLOWS, "body.request").length).toBe(2);
+  });
 });
 
 describe("boolean composition", () => {
@@ -90,5 +104,32 @@ describe("boolean composition", () => {
     // Both carry tls; only A's http layer is present.
     expect(applyWireFilter(FLOWS, "tls.ja3").length).toBe(2);
     expect(applyWireFilter(FLOWS, "http.reason").map((f) => f.seq)).toEqual([1]);
+  });
+});
+
+describe("quick-win fields (run, l8.prompt)", () => {
+  it("filters by run id", () => {
+    expect(applyWireFilter(FLOWS, "run == r1").length).toBe(2);
+  });
+  it("l8.prompt matches the LAST user message of the L8 decode", () => {
+    const flows = [
+      flow({
+        seq: 5,
+        request_body: JSON.stringify({
+          model: "gpt-4o",
+          messages: [
+            { role: "system", content: "You are helpful." },
+            { role: "user", content: "list the repos" },
+            { role: "assistant", content: "which org?" },
+            { role: "user", content: "delete repo acme/app" },
+          ],
+        }),
+        response_body: JSON.stringify({
+          choices: [{ message: { content: "ok" }, finish_reason: "stop" }],
+        }),
+      }),
+    ];
+    expect(applyWireFilter(flows, 'l8.prompt contains "delete"').map((f) => f.seq)).toEqual([5]);
+    expect(applyWireFilter(flows, 'l8.prompt contains "list the repos"').length).toBe(0);
   });
 });

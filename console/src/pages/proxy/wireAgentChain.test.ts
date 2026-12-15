@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { WireFlow } from "../../types/platform";
-import { buildAgentChain, chainAgents, chainHasRefusal } from "./wireAgentChain";
+import { buildAgentChain, buildFleetChain, chainAgents, chainHasRefusal } from "./wireAgentChain";
 
 function flow(partial: Partial<WireFlow>): WireFlow {
   return {
@@ -106,5 +106,54 @@ describe("buildAgentChain", () => {
     const ko = buildAgentChain([handoff(1, "a", "b", 500)]);
     expect(chainHasRefusal(ok)).toBe(false);
     expect(chainHasRefusal(ko)).toBe(true);
+  });
+});
+
+describe("buildFleetChain (cross-session correlation)", () => {
+  /** Attach a session id to a flow (the tracking identity rides the wire;
+   *  session_id arrives via the transport envelope, hence the cast). */
+  const inSession = (f: WireFlow, session: string): WireFlow =>
+    ({ ...f, ...({ session_id: session } as object) });
+
+  it("threads a handoff across TWO sessions (per-session builder cannot)", () => {
+    // triage (session s1) hands off to finance, who works in session s2.
+    const flows = [
+      inSession(handoff(1, "triage", "finance"), "s1"),
+      inSession(invoke(2, "finance", "read_balance"), "s2"),
+    ];
+    const hops = buildFleetChain(flows, (f) => (f as { session_id?: string }).session_id ?? null);
+    expect(hops).toHaveLength(1);
+    expect(hops[0]).toMatchObject({ from: "triage", to: "finance", accepted: true });
+    expect(hops[0].tools).toEqual(["read_balance"]);
+    expect(hops[0].sessionFrom).toBe("s1");
+    expect(hops[0].sessionsTo).toEqual(["s2"]);
+    // The per-session chain stops at the session boundary (the invoke is not
+    // adjacent to the handoff within s1) — this is what fleet mode fixes.
+    expect(buildAgentChain([inSession(handoff(1, "triage", "finance"), "s1")])).toHaveLength(1);
+  });
+
+  it("attributes an invoke to the LAST handoff whose target is the invoker", () => {
+    const flows = [
+      inSession(handoff(1, "a", "b"), "s1"),
+      inSession(handoff(2, "b", "c"), "s9"),
+      inSession(invoke(3, "b", "audit_tool"), "s8"), // b's own later work
+    ];
+    const hops = buildFleetChain(flows, (f) => (f as { session_id?: string }).session_id ?? null);
+    const bHop = hops.find((h) => h.to === "b");
+    expect(bHop?.tools).toEqual(["audit_tool"]);
+    expect(bHop?.sessionsTo).toEqual(["s8"]);
+  });
+
+  it("keeps an unattributed invoke standing alone (entry agent's own call)", () => {
+    const flows = [inSession(invoke(1, "triage", "search"), "s1")];
+    const hops = buildFleetChain(flows, (f) => (f as { session_id?: string }).session_id ?? null);
+    expect(hops).toHaveLength(1);
+    expect(hops[0]).toMatchObject({ kind: "tool_invoke", actor: "triage" });
+  });
+
+  it("omits session data when the flows carry none (null/[])", () => {
+    const hops = buildFleetChain([handoff(1, "a", "b"), invoke(2, "b", "t")], () => null);
+    expect(hops[0].sessionFrom).toBeNull();
+    expect(hops[0].sessionsTo).toEqual([]);
   });
 });

@@ -239,3 +239,49 @@ Trois panneaux complètent la lecture : **diff** (comparer deux flux côte à
 côte — l'appel qui passe vs celui qui échoue), **timeline décision** (le
 déroulé réflexion → transfert → effet d'un run suivi) et **chain inter-agents**
 (§ 6.2).
+
+### 6.9 Vues sauvegardées (profils nommés)
+
+Le bouton **Vues** au-dessus des filtres enregistre les clauses courantes de
+l'URL (host, méthode, statut, session, instance, display-filter, texte,
+coloration, vue) sous un nom — « handoff-echecs », « triage-injection »…
+Appliquer une vue réécrit TOUTES ses clauses d'un coup (deep-linkable :
+l'adresse barre reste partageable telle quelle). La liste vit dans le
+localStorage du navigateur (profil par opérateur, pas partagé entre
+navigateurs) ; une vue sans filtre actif ne se sauvegarde pas.
+
+### 6.10 Lecture d'un flux (« lecture ») + recherche plein-texte
+
+Chaque détail de flux porte une section **lecture** : le résumé en langue
+naturelle de ce que les dissecteurs ont extrait (acteur, décision L8,
+transfert L9, réseau) — déterministe, produit localement, jamais un appel
+LLM (la console n'a pas de clé et ne doit pas en avoir). **Copier le
+resume** met le bloc au format `[tag] phrase` pour un rapport ou un ticket.
+
+Le display-filter voit aussi les CORPS capturés : `body.request contains
+"sk-"`, `body.response contains "token"` — retrouver OÙ un identifiant ou
+une erreur a transité (l'équivalent de la recherche dans les octets du
+paquet). Les corps sont ceux de la capture (tronqués à MAX_BODY_CHARS côté
+capture).
+
+### 6.11 Chaîne inter-agents cross-session (mode flotte)
+
+Deux agents réels n'ont JAMAIS la même session : la chaîne « par session »
+s'arrête à la première frontière. Le bouton **flotte (cross-session)** du
+panneau chaîne relit le fil par IDENTITÉ : chaque handoff absorbe le travail
+MCP de l'agent cible où qu'il ait travaillé (sessions affichées par saut :
+« de s1 -> travail en s2, s3 »). Le mode par session reste le follow-stream
+d'UN parcours ; le mode flotte est la cartographie de l'équipe.
+
+### 6.12 Expert-info : dérive de comportement
+
+Trois signaux statistiques complètent l'expert-info (§ 6.6), toujours
+défensifs — chaque instance n'est comparée qu'à ELLE-MÊME plus tôt dans la
+capture :
+
+| Signal | Sévérité | Lecture |
+|---|---|---|
+| `provider_drift` | note | l'instance a changé de provider/modèle LLM en cours de capture |
+| `token_spike` | note | sortie > 5x la médiane antérieure de l'instance (> 200 tokens, après 3 appels) |
+| `tool_first_use` | note | première invocation d'un outil jamais utilisé par cette instance |
+
