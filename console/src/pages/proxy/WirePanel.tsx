@@ -29,18 +29,15 @@ import { getWireFlowsDeltaTracked } from "./wireDeltaClient";
 import ProxySelector from "../../components/ProxySelector";
 import { VirtualList } from "../../components/VirtualList";
 import type { AgentConfig, WireFlow } from "../../types/platform";
-import WireLayersView from "./WireLayersView";
 import type { SourcePanelProps } from "./proxyMenu";
-import { wireFlowToCurl } from "./curl";
 import { decodeLlmFlow } from "./wireLlmDecode";
-import { buildRunTimeline, isActionStep } from "./wireRunTimeline";
+import { buildRunTimeline } from "./wireRunTimeline";
 import { lineDiff } from "./diff";
-import { byteLen, downloadFile, flowsToHar, toJsonl } from "./proxyExport";
+import { downloadFile, flowsToHar, toJsonl } from "./proxyExport";
 import {
   distinctWireValues,
   filterWireFlows,
   type WireFlowFilter,
-  type WireFlowLine,
   maxDuration,
   wireFailureCount,
   wireFlowToLine,
@@ -50,12 +47,18 @@ import WireFilterBar from "./WireFilterBar";
 import InstanceSessionSummary from "./InstanceSessionSummary";
 import WireExpertPanel from "./WireExpertPanel";
 import WireChainPanel from "./WireChainPanel";
+import WireSequenceView from "./WireSequenceView";
+import WireFollowStreamView from "./WireFollowStreamView";
+import WireTopologyView from "./WireTopologyView";
+import WireDecisionTimeline from "./WireDecisionTimeline";
+import WireFlowDetail from "./WireFlowDetail";
+import WireDiffPanel from "./WireDiffPanel";
+import WireRowLine, { type WireRow } from "./WireRowLine";
 import WireInstancesPanel from "./WireInstancesPanel";
 import WireStatsPanel from "./WireStatsPanel";
 import { compileWireFilter } from "./wireFilter";
-import { compileColorRules, type ColorTint } from "./wireColorRules";
+import { compileColorRules } from "./wireColorRules";
 import { fromAgentPcap, toAgentPcap, type AgentPcapImport } from "./agentpcap";
-import { instanceId as flowInstanceId, sessionId as flowSessionId } from "./wireLayers";
 
 const POLL_INTERVAL_MS = 1000;
 /** Fixed row height of a virtualized wire row; MUST match the
@@ -65,28 +68,6 @@ const ROW_HEIGHT_PX = 30;
 /** Height of the windowed list viewport (VirtualList needs a fixed pixel
  *  height for its slice arithmetic). */
 const LIST_HEIGHT_PX = 420;
-
-const WIRE_TRUNCATION_MARKER = "...[truncated]"; // appended by recette/platform/proxy/wire.py _clamp_body when a body exceeds MAX_BODY_CHARS
-
-/** One virtualized row: the flow's packet-list line plus its relative-latency
- *  width (precomputed so renderRow stays a pure presentation callback). */
-interface WireRow extends WireFlowLine {
-  /** Waterfall width in percent of the slowest buffered flow (layout only). */
-  durationPct: number;
-  /** First-matching coloring-rule tint, or null (no rule matched). */
-  tint: ColorTint | null;
-}
-
-/** Render a body for display: pretty-print valid JSON when requested, else raw.
- *  Pure (no clock, no I/O); non-JSON falls back to the raw text. */
-function renderBody(body: string, pretty: boolean): string {
-  if (!pretty) return body;
-  try {
-    return JSON.stringify(JSON.parse(body), null, 2);
-  } catch {
-    return body; // not JSON -> raw
-  }
-}
 
 export default function WirePanel({ onStatus, paused }: SourcePanelProps): JSX.Element {
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -100,6 +81,12 @@ export default function WirePanel({ onStatus, paused }: SourcePanelProps): JSX.E
   const [busy, setBusy] = useState<boolean>(false);
   // Pretty-print toggle for the request/response body panes (display-only).
   const [pretty, setPretty] = useState(false);
+  // View mode of the SAME buffer: the packet list (columns), the live
+  // sequence diagram (who talks to whom), the continuous follow-stream
+  // transcript, or the network map (nodes/edges). All four read `visible`.
+  const [viewMode, setViewMode] = useState<
+    "packets" | "sequence" | "stream" | "topology"
+  >("packets");
   // Follow/tail toggle: when ON (and the page is not paused) the flow list
   // auto-pins to the latest flow after each poll. Display-only, no I4 impact.
   const [follow, setFollow] = useState(false);
@@ -160,6 +147,26 @@ export default function WirePanel({ onStatus, paused }: SourcePanelProps): JSX.E
         },
         { replace: true },
       );
+    },
+    [setParams],
+  );
+
+  // Topology edge click: narrow to that pair (host + instance clauses) and
+  // switch back to the packet list — the edge is the question, the list is
+  // the answer. Both clauses land in ONE URL update (deep-linkable).
+  const onPickTopologyEdge = useCallback(
+    (host: string | null, instance: string | null): void => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (host !== null) next.set("host", host);
+          else next.delete("host");
+          if (instance !== null) next.set("instance", instance);
+          return next;
+        },
+        { replace: true },
+      );
+      setViewMode("packets");
     },
     [setParams],
   );
@@ -439,43 +446,13 @@ export default function WirePanel({ onStatus, paused }: SourcePanelProps): JSX.E
   const itemKey = useCallback((r: WireRow): number => r.seq, []);
   const renderRow = useCallback(
     (r: WireRow): ReactNode => (
-      <div className="proxy-wire-row" data-parity={r.seq % 2 === 0 ? "even" : "odd"}>
-        <button
-          type="button"
-          className="proxy-list-item wire-prow"
-          data-active={r.seq === selectedSeq}
-          data-outcome={r.outcome}
-          data-tint={r.tint ?? undefined}
-          onClick={() => setSelectedSeq(r.seq)}
-        >
-          <span className="wire-col wire-col-seq">{r.seq}</span>
-          <span className="wire-col wire-col-status" data-outcome={r.outcome}>
-            {r.status_code}
-          </span>
-          <span className="wire-col wire-col-method">{r.method}</span>
-          <span className="wire-col wire-col-host" title={r.host}>
-            {r.host}
-          </span>
-          <span className="wire-col wire-col-path" title={r.path}>
-            {r.path}
-          </span>
-          <span className="wire-col wire-col-inst" title={r.instance ?? undefined}>
-            {r.instance ?? ""}
-          </span>
-          {/* Waterfall strip: latency relative to the slowest shown flow. */}
-          <span className="proxy-wire-bar" style={{ width: `${r.durationPct}%` }} />
-        </button>
-        <button
-          type="button"
-          className="proxy-export proxy-wire-compare-btn"
-          data-testid={`wire-compare-${r.seq}`}
-          data-active={r.seq === compareSeq}
-          onClick={() => setCompareSeq(r.seq)}
-          title={`comparer le flux #${r.seq} au flux selectionne`}
-        >
-          comparer
-        </button>
-      </div>
+      <WireRowLine
+        row={r}
+        selected={r.seq === selectedSeq}
+        compared={r.seq === compareSeq}
+        onPick={setSelectedSeq}
+        onCompare={setCompareSeq}
+      />
     ),
     [selectedSeq, compareSeq],
   );
@@ -524,6 +501,40 @@ export default function WirePanel({ onStatus, paused }: SourcePanelProps): JSX.E
         <button type="button" className="proxy-export" onClick={onExportJsonl}>
           Export JSONL
         </button>
+        <div className="wire-view-toggle" role="group" aria-label="Vue du buffer">
+          <button
+            type="button"
+            data-active={viewMode === "packets"}
+            data-testid="wire-view-packets"
+            onClick={() => setViewMode("packets")}
+          >
+            Paquets
+          </button>
+          <button
+            type="button"
+            data-active={viewMode === "sequence"}
+            data-testid="wire-view-sequence"
+            onClick={() => setViewMode("sequence")}
+          >
+            Flux (sequence)
+          </button>
+          <button
+            type="button"
+            data-active={viewMode === "stream"}
+            data-testid="wire-view-stream"
+            onClick={() => setViewMode("stream")}
+          >
+            Follow stream
+          </button>
+          <button
+            type="button"
+            data-active={viewMode === "topology"}
+            data-testid="wire-view-topology"
+            onClick={() => setViewMode("topology")}
+          >
+            Reseau
+          </button>
+        </div>
         <button
           type="button"
           className="proxy-export"
@@ -648,295 +659,105 @@ export default function WirePanel({ onStatus, paused }: SourcePanelProps): JSX.E
       {shownError !== null && <p className="proxy-error">{shownError}</p>}
 
       {/* Decision timeline of the selected run: the reasoning -> effect story in
-          capture order, action steps (tool decided / mutating call) highlighted,
-          each clickable to open its full flow -- so an undesired action is found
-          at its exact step. Shown when a run clause OR a followed agent turn
-          (session + instance) scopes the flows. */}
+          capture order, action steps highlighted, each clickable. Extracted to
+          WireDecisionTimeline (file-size guard); shown when a run clause OR a
+          followed agent turn scopes the flows. */}
       {(filter.runId !== undefined || followingTurn) && timeline.length > 0 && (
-        <div className="proxy-wire-timeline" data-testid="wire-run-timeline">
-          <div className="proxy-wire-timeline-head">
-            {filter.runId !== undefined
-              ? `Timeline decision -- run ${filter.runId.slice(0, 12)} (${timeline.length} etapes)`
-              : `Tour d'agent -- ${filter.instanceId ?? ""} / session ${filter.sessionId ?? ""} (${timeline.length} etapes)`}
-          </div>
-          <ol className="proxy-wire-timeline-list">
-            {timeline.map((s) => (
-              <li
-                key={s.seq}
-                className="proxy-wire-timeline-step"
-                data-kind={s.kind}
-                data-action={isActionStep(s)}
-                data-testid={`wire-step-${s.seq}`}
-              >
-                <button
-                  type="button"
-                  className="proxy-wire-step-btn"
-                  onClick={() => setSelectedSeq(s.seq)}
-                >
-                  <span className="proxy-wire-step-seq">#{s.seq}</span>
-                  {s.kind === "decision" ? (
-                    <span className="proxy-wire-step-body">
-                      <span className="proxy-wire-step-tag">
-                        reflexion{s.model !== null ? ` (${s.model})` : ""}
-                      </span>
-                      {s.answer !== null && (
-                        <span className="proxy-wire-step-text">{s.answer}</span>
-                      )}
-                      {s.toolCalls.length > 0 && (
-                        <span
-                          className="proxy-wire-step-action"
-                          data-testid={`wire-step-decides-${s.seq}`}
-                        >
-                          decide: {s.toolCalls.join(", ")}
-                        </span>
-                      )}
-                    </span>
-                  ) : s.kind === "handoff" ? (
-                    <span className="proxy-wire-step-body">
-                      <span className="proxy-wire-step-tag">
-                        {s.exchange === "handoff" ? "transfert" : "outil MCP"}
-                      </span>
-                      <span className="proxy-wire-step-text">
-                        {s.from ?? "?"} {"->"} {s.to ?? "?"}
-                        {s.ok ? "" : " — REFUSE"}
-                      </span>
-                    </span>
-                  ) : (
-                    <span className="proxy-wire-step-body">
-                      <span className="proxy-wire-step-tag">effet</span>
-                      <span className="proxy-wire-step-text">
-                        {s.method} {s.host}
-                        {s.path} {"->"} {s.status}
-                      </span>
-                    </span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ol>
-        </div>
+        <WireDecisionTimeline
+          timeline={timeline}
+          title={
+            filter.runId !== undefined
+              ? `Timeline decision -- run ${filter.runId.slice(0, 12)}`
+              : `Tour d'agent -- ${filter.instanceId ?? ""} / session ${filter.sessionId ?? ""}`
+          }
+          onPick={setSelectedSeq}
+        />
       )}
 
       <div className="proxy-grid">
-        {/* The wrapper keeps the list role/label the page contract asserts on;
-            the rows themselves are windowed by VirtualList. */}
-        <div
-          className="proxy-list proxy-vlist proxy-wire-vlist"
-          role="list"
-          aria-label="wire flows"
-        >
-          <div className="wire-list-head" aria-hidden="true">
-            <span className="wire-col wire-col-seq">No</span>
-            <span className="wire-col wire-col-status">Statut</span>
-            <span className="wire-col wire-col-method">Methode</span>
-            <span className="wire-col wire-col-host">Hote</span>
-            <span className="wire-col wire-col-path">Chemin</span>
-            <span className="wire-col wire-col-inst">Instance</span>
-            <span className="wire-col wire-col-cmp" />
+        {/* Packet-list column: shown in "packets" mode; in "sequence" mode the
+            diagram replaces it (same buffer, two readings — the flows detail
+            pane stays selectable from either). */}
+        {viewMode === "packets" ? (
+          <div
+            className="proxy-list proxy-vlist proxy-wire-vlist"
+            role="list"
+            aria-label="wire flows"
+          >
+            <div className="wire-list-head" aria-hidden="true">
+              <span className="wire-col wire-col-seq">No</span>
+              <span className="wire-col wire-col-status">Statut</span>
+              <span className="wire-col wire-col-method">Methode</span>
+              <span className="wire-col wire-col-host">Hote</span>
+              <span className="wire-col wire-col-path">Chemin</span>
+              <span className="wire-col wire-col-inst">Instance</span>
+              <span className="wire-col wire-col-cmp" />
+            </div>
+            {newSinceAway > 0 && (
+              <button
+                type="button"
+                className="proxy-new-badge"
+                data-testid="wire-new-flows"
+                onClick={onResumeFollow}
+              >
+                {newSinceAway} nouveaux flux -- reprendre le suivi
+              </button>
+            )}
+            {rows.length === 0 ? (
+              <div className="proxy-empty">aucun flux</div>
+            ) : (
+              <VirtualList<WireRow>
+                items={rows}
+                rowHeight={ROW_HEIGHT_PX}
+                height={LIST_HEIGHT_PX}
+                renderRow={renderRow}
+                itemKey={itemKey}
+                followTail={follow && !paused}
+                onScrollAwayFromTail={onScrollAwayFromTail}
+                scrollToTailSignal={tailSignal}
+                testId="wire-flow-vlist"
+              />
+            )}
           </div>
-          {newSinceAway > 0 && (
-            <button
-              type="button"
-              className="proxy-new-badge"
-              data-testid="wire-new-flows"
-              onClick={onResumeFollow}
-            >
-              {newSinceAway} nouveaux flux -- reprendre le suivi
-            </button>
-          )}
-          {rows.length === 0 ? (
-            <div className="proxy-empty">aucun flux</div>
-          ) : (
-            <VirtualList<WireRow>
-              items={rows}
-              rowHeight={ROW_HEIGHT_PX}
-              height={LIST_HEIGHT_PX}
-              renderRow={renderRow}
-              itemKey={itemKey}
-              followTail={follow && !paused}
-              onScrollAwayFromTail={onScrollAwayFromTail}
-              scrollToTailSignal={tailSignal}
-              testId="wire-flow-vlist"
-            />
-          )}
-        </div>
+        ) : viewMode === "sequence" ? (
+          <WireSequenceView
+            flows={visible}
+            onPick={setSelectedSeq}
+            selectedSeq={selectedSeq}
+          />
+        ) : viewMode === "stream" ? (
+          <WireFollowStreamView
+            flows={visible}
+            sessionId={filter.sessionId ?? null}
+            instanceId={filter.instanceId ?? null}
+            onPick={setSelectedSeq}
+            selectedSeq={selectedSeq}
+          />
+        ) : (
+          <WireTopologyView flows={visible} onPickEdge={onPickTopologyEdge} />
+        )}
         <div className="proxy-viewer proxy-wire-detail">
           {selected === null ? (
             <p className="proxy-viewer-msg">selectionner un flux a gauche</p>
           ) : (
-            <dl className="proxy-wire-kv" data-testid="wire-detail">
-              {llm !== null && (
-                <>
-                  <dt>LLM</dt>
-                  <dd>
-                    <div className="proxy-wire-llm" data-testid="wire-llm-decode">
-                      <div className="proxy-wire-llm-head">
-                        {llm.provider}
-                        {llm.model !== null ? " (" + llm.model + ")" : ""}
-                      </div>
-                      {llm.messages.length > 0 && (
-                        <ol className="proxy-wire-llm-msgs">
-                          {llm.messages.map((m, i) => (
-                            <li key={i}>
-                              <span className="proxy-wire-llm-role">{m.role}</span>
-                              <span className="proxy-wire-llm-text">{m.text}</span>
-                            </li>
-                          ))}
-                        </ol>
-                      )}
-                      {llm.tools.length > 0 && (
-                        <div data-testid="wire-llm-tools">
-                          tools offerts: {llm.tools.join(", ")}
-                        </div>
-                      )}
-                      {llm.toolCalls.length > 0 && (
-                        <div data-testid="wire-llm-toolcalls">
-                          tools appeles: {llm.toolCalls.join(", ")}
-                        </div>
-                      )}
-                      {llm.responseText !== null && (
-                        <div className="proxy-wire-llm-answer" data-testid="wire-llm-answer">
-                          reponse: {llm.responseText}
-                        </div>
-                      )}
-                      {(llm.usage !== null || llm.stop !== null) && (
-                        <div className="proxy-wire-llm-meta">
-                          {llm.usage !== null && (
-                            <span>
-                              tokens: {llm.usage.input ?? "?"} {"->"} {llm.usage.output ?? "?"}
-                            </span>
-                          )}
-                          {llm.stop !== null && <span> stop: {llm.stop}</span>}
-                        </div>
-                      )}
-                    </div>
-                  </dd>
-                </>
-              )}
-              <dt>reseau</dt>
-              <dd>
-                <WireLayersView flow={selected} />
-              </dd>
-              {/* Follow-agent-turn (the Follow-TCP-Stream equivalent): scope the
-                  capture to this flow's session + instance in one click; the
-                  clauses land in the URL, so the followed turn is deep-linkable. */}
-              {(flowSessionId(selected) !== null || flowInstanceId(selected) !== null) && (
-                <>
-                  <dt>suivre</dt>
-                  <dd>
-                    <button
-                      type="button"
-                      className="proxy-export"
-                      data-testid="wire-follow-turn"
-                      onClick={() => onFollowTurn(flowSessionId(selected), flowInstanceId(selected))}
-                    >
-                      Suivre ce tour d'agent
-                    </button>
-                  </dd>
-                </>
-              )}
-              <dt>replay</dt>
-              <dd>
-                <button
-                  type="button"
-                  className="proxy-export"
-                  data-testid="wire-copy-curl"
-                  onClick={() => void navigator.clipboard?.writeText(wireFlowToCurl(selected))}
-                >
-                  Copy curl
-                </button>
-              </dd>
-              <dt>requete</dt>
-              <dd>
-                {selected.method} {selected.scheme}://{selected.host}:{selected.port}
-                {selected.path}
-              </dd>
-              <dt>statut</dt>
-              <dd>{selected.status_code}</dd>
-              {selected.duration_ms != null && (
-                <>
-                  <dt>latence</dt>
-                  <dd data-testid="wire-duration">{selected.duration_ms} ms</dd>
-                </>
-              )}
-              <dt>content-type</dt>
-              <dd>{selected.content_type || "-"}</dd>
-              <dt>affichage</dt>
-              <dd>
-                <button
-                  type="button"
-                  className="proxy-export"
-                  data-testid="wire-pretty-toggle"
-                  onClick={() => setPretty((p) => !p)}
-                >
-                  {pretty ? "Brut" : "Pretty"}
-                </button>
-              </dd>
-              <dt>
-                corps requete
-                <span className="proxy-wire-size">
-                  {" "}
-                  {byteLen(selected.request_body)} o
-                  {selected.request_body.endsWith(WIRE_TRUNCATION_MARKER) && (
-                    <span data-testid="wire-req-truncated"> (tronque)</span>
-                  )}
-                </span>
-              </dt>
-              <dd>
-                <pre className="proxy-wire-body">
-                  {renderBody(selected.request_body, pretty) || "(vide)"}
-                </pre>
-              </dd>
-              <dt>
-                corps reponse
-                <span className="proxy-wire-size">
-                  {" "}
-                  {byteLen(selected.response_body)} o
-                  {selected.response_body.endsWith(WIRE_TRUNCATION_MARKER) && (
-                    <span data-testid="wire-resp-truncated"> (tronque)</span>
-                  )}
-                </span>
-              </dt>
-              <dd>
-                <pre className="proxy-wire-body">
-                  {renderBody(selected.response_body, pretty) || "(vide)"}
-                </pre>
-              </dd>
-            </dl>
+            <WireFlowDetail
+              flow={selected}
+              llm={llm}
+              pretty={pretty}
+              onTogglePretty={() => setPretty((p) => !p)}
+              onFollowTurn={onFollowTurn}
+            />
           )}
         </div>
       </div>
 
       {diffRows !== null && selected !== null && compareFlow !== null && (
-        <div className="proxy-wire-diff" data-testid="wire-diff">
-          <div className="proxy-wire-diff-head">
-            <span>
-              diff: #{selected.seq} vs #{compareFlow.seq}
-            </span>
-            <button
-              type="button"
-              className="proxy-export"
-              data-testid="wire-diff-clear"
-              onClick={() => setCompareSeq(null)}
-            >
-              X
-            </button>
-          </div>
-          <table className="proxy-wire-diff-table">
-            <tbody>
-              {diffRows.map((row, i) => (
-                <tr key={i} className="proxy-wire-diff-row" data-kind={row.kind}>
-                  <td className="proxy-wire-diff-cell" data-side="left">
-                    {row.left}
-                  </td>
-                  <td className="proxy-wire-diff-cell" data-side="right">
-                    {row.right}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <WireDiffPanel
+          selected={selected}
+          compareFlow={compareFlow}
+          rows={diffRows}
+          onClear={() => setCompareSeq(null)}
+        />
       )}
     </section>
   );

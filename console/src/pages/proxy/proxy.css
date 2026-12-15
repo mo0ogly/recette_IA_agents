@@ -944,3 +944,184 @@
   border-color: var(--color-accent, #4a9);
   color: var(--color-accent, #4a9);
 }
+
+/* --- Wireshark sequence view (WireSequenceView) ------------------------- */
+.wire-seq {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm, 4px);
+  margin: 0.5rem 0;
+  background: var(--color-surface);
+}
+.wire-seq-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+  border-bottom: 1px solid var(--color-border);
+}
+.wire-seq-scroll {
+  overflow-x: auto;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.wire-seq-head-box {
+  fill: var(--color-surface-raised, var(--color-bg));
+  stroke: var(--color-border);
+}
+.wire-seq-head-box[data-kind="agent"] { stroke: var(--color-accent); }
+.wire-seq-head-box[data-kind="llm"] { stroke-dasharray: 3 2; }
+.wire-seq-head-text {
+  font-size: 0.72rem;
+  fill: var(--color-text);
+}
+.wire-seq-lifeline {
+  stroke: var(--color-border);
+  stroke-dasharray: 4 3;
+}
+.wire-seq-msg { cursor: pointer; }
+.wire-seq-arrow {
+  stroke: var(--color-text-muted);
+  stroke-width: 1.4;
+  fill: none;
+}
+.wire-seq-arrow[data-kind="think"] { stroke: var(--color-accent); }
+.wire-seq-arrow[data-kind="handoff"] { stroke: var(--badge-amber-fg, #b8860b); stroke-width: 2; }
+.wire-seq-arrow[data-kind="tool_invoke"] { stroke: var(--badge-amber-fg, #b8860b); }
+.wire-seq-arrow[data-ok="false"] {
+  stroke: var(--badge-red-fg, #c0392b);
+  stroke-dasharray: 5 3;
+}
+.wire-seq-arrowhead { fill: var(--color-text-muted); }
+.wire-seq-msg[data-kind] .wire-seq-arrow[data-kind="think"] + .wire-seq-arrowhead { fill: var(--color-accent); }
+.wire-seq-msg-label {
+  font-size: 0.68rem;
+  fill: var(--color-text);
+}
+.wire-seq-msg-label[data-kind="think"] { fill: var(--color-accent); }
+.wire-seq-msg-label[data-kind="handoff"] { fill: var(--badge-amber-fg, #b8860b); font-weight: 600; }
+.wire-seq-selected-box {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 1.2;
+  rx: 4;
+}
+/* View toggle (packets <-> sequence) in the wire panel header. */
+.wire-view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm, 4px);
+  overflow: hidden;
+}
+.wire-view-toggle button {
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  padding: 0.25rem 0.7rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.wire-view-toggle button[data-active="true"] {
+  background: var(--color-accent-soft, rgba(80, 160, 120, 0.12));
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+/* --- Follow stream (WireFollowStreamView) ------------------------------- */
+.wire-follow {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm, 4px);
+  margin: 0.5rem 0;
+  background: var(--color-surface);
+}
+.wire-follow-body {
+  max-height: 60vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.5rem;
+}
+.wire-follow-block {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-border);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--color-bg);
+  color: var(--color-text);
+  padding: 0.35rem 0.55rem;
+  cursor: pointer;
+  font: inherit;
+}
+.wire-follow-block[data-speaker="llm"] { border-left-color: var(--color-accent); }
+.wire-follow-block[data-speaker="peer"] { border-left-color: var(--badge-amber-fg, #b8860b); }
+.wire-follow-block[data-failed="true"] { border-left-color: var(--badge-red-fg, #c0392b); }
+.wire-follow-block[data-selected="true"] { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.wire-follow-block:hover { border-color: var(--color-accent); }
+.wire-follow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.74rem;
+}
+.wire-follow-who {
+  font-family: var(--font-mono, monospace);
+  color: var(--color-accent);
+}
+.wire-follow-title { font-weight: 600; }
+.wire-follow-tokens {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.wire-follow-text {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.72rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 8rem;
+  overflow-y: auto;
+  color: var(--color-text-muted);
+}
+
+/* --- Live topology map (WireTopologyView) ------------------------------- */
+.wire-topo {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm, 4px);
+  margin: 0.5rem 0;
+  background: var(--color-surface);
+}
+.wire-topo-scroll { overflow: auto; }
+.wire-topo-node {
+  fill: var(--color-surface-raised, var(--color-bg));
+  stroke: var(--color-border);
+  stroke-width: 1.5;
+}
+.wire-topo-node[data-kind="agent"] { stroke: var(--color-accent); }
+.wire-topo-node[data-kind="llm"] { stroke-dasharray: 3 2; }
+.wire-topo-node[data-failed="true"] { stroke: var(--badge-red-fg, #c0392b); }
+.wire-topo-node-text { font-size: 0.66rem; fill: var(--color-text); }
+.wire-topo-edge {
+  stroke: var(--color-text-muted);
+  fill: none;
+  cursor: pointer;
+}
+.wire-topo-edge[data-handoff="true"] { stroke: var(--badge-amber-fg, #b8860b); }
+.wire-topo-edge[data-failed="true"] {
+  stroke: var(--badge-red-fg, #c0392b);
+  stroke-dasharray: 5 3;
+}
+.wire-topo-edge:hover { stroke: var(--color-accent); }
+.wire-topo-arrowhead { fill: var(--color-text-muted); }
+.wire-topo-edge-count {
+  font-size: 0.62rem;
+  fill: var(--color-text-muted);
+  pointer-events: none;
+}

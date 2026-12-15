@@ -209,3 +209,33 @@ heuristiques d'attaque) :
 **Export .agentpcap** sérialise la sélection courante avec une chaine de hachage
 anti-falsification ; **Importer** rejoue la capture hors-ligne (vérification
 d'intégrité affichée) — le pcap partageable d'un audit, sans backend.
+
+### 6.8 Les vues Wireshark (paquets, séquence, follow-stream, topologie)
+
+La barre d'outils propose quatre lectures du MÊME buffer filtré — changer de
+vue ne refait aucune requête, la sélection d'un flux est conservée :
+
+- **Paquets** : la liste virtualisée façon Wireshark (No, statut, méthode, hôte,
+  chemin, instance) avec la bande de latence relative (waterfall) et les
+  coloring rules.
+- **Flux (séquence)** : le diagramme de séquence de la capture — chaque flèche
+  est un échange (réflexion LLM, requête outil, transfert inter-agents), en
+  pointillé si échec, suffixe `REFUSED` sur un handoff refusé. Cliquer une
+  flèche sélectionne le flux correspondant dans le panneau de dissection.
+  Le bouton **Copier Mermaid** exporte le diagramme en texte (collable dans
+  un rapport, un ticket, une revue).
+- **Follow stream** : l'équivalent du *Follow TCP Stream* — la conversation
+  reconstituée tour d'agent par tour (paroles de l'agent, du serveur, du LLM,
+  des pairs inter-agents), colorée par intervenant. Respecte le scope
+  session/instance courant : filtrer une session puis passer en follow-stream
+  isole CE tour d'agent. Cliquer un bloc sélectionne le flux sous-jacent.
+- **Reseau** (topologie) : la cartographie des intervenants — agents au centre
+  (hub = l'agent le plus actif), serveurs et LLM en périphérie, épaisseur
+  d'arête = volume d'échanges, rouge si échecs. Cliquer une arête filtre la
+  capture sur ce couple (hôte + instance) et revient en vue paquets : le
+  chemin « j'ai vu un lien anormal → je l'isole → je lis les paquets ».
+
+Trois panneaux complètent la lecture : **diff** (comparer deux flux côte à
+côte — l'appel qui passe vs celui qui échoue), **timeline décision** (le
+déroulé réflexion → transfert → effet d'un run suivi) et **chain inter-agents**
+(§ 6.2).
